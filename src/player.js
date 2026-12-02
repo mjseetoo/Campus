@@ -16,7 +16,7 @@ export class Input {
     });
     addEventListener('keyup', (e) => { const a = map[e.code]; if (a) this.keys.delete(a); });
     addEventListener('blur', () => { this.keys.clear(); this.touchHeld.clear(); });
-    canvas.addEventListener('click', () => { if (this.enabled && !this.touch && document.pointerLockElement !== canvas) canvas.requestPointerLock?.(); });
+    canvas.addEventListener('click', () => { if (this.enabled && !this.touch && document.pointerLockElement !== canvas) { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } });
     addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === canvas) { this.look.x += e.movementX * 0.0022 * this.sens; this.look.y += e.movementY * 0.0022 * this.sens * (this.invertY ? -1 : 1); }
     });

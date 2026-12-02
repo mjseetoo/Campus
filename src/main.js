@@ -265,7 +265,7 @@ async function main() {
   const play = () => {
     mode = 'play'; $('#title').classList.remove('on'); ui.show(true); input.enabled = true;
     audio.start(); audio.setMuted(settings.sound === 0);
-    if (!input.touch) canvas.requestPointerLock?.();
+    if (!input.touch) { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); }
     ui.banner('The Mall', 'East Carolina University');
     lastPlace = 'The Mall';
   };
