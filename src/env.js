@@ -110,6 +110,7 @@ export function litMaterial(opts = {}) {
   if (opts.emissiveNight) defines.EMIT = 1;
   if (opts.wind) defines.WIND = 1;
   if (opts.bob) defines.BOB = 1;
+  if (opts.walk) defines.WALK = 1;
   if (opts.map) { defines.MAP = 1; uniforms.uMap = { value: opts.map }; }
   const m = new THREE.ShaderMaterial({
     uniforms, defines, lights: true, side: opts.side ?? THREE.FrontSide,
@@ -123,6 +124,9 @@ export function litMaterial(opts = {}) {
       #ifdef ITINT
       attribute vec3 iTint;
       #endif
+      #ifdef WALK
+      attribute float aLimb; attribute float iPhase;
+      #endif
       #ifdef MAP
       varying vec2 vUv;
       #endif
@@ -130,7 +134,7 @@ export function litMaterial(opts = {}) {
         #ifdef MAP
         vUv = uv;
         #endif
-        ${SHADOW_VERT_MAIN}
+        ${opts.walk ? SHADOW_VERT_MAIN.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + opts.walk) : SHADOW_VERT_MAIN}
         vec4 wp = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
         wp = instanceMatrix * wp;
