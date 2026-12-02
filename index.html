@@ -111,7 +111,8 @@
   body.can-act .tbtns .needs { display: block; }
   body.touch #minimap { width: 128px; height: 128px; }
   body.touch #prompt { bottom: calc(160px + var(--sb)); }
-  @media (max-width: 520px) { #buzz { width: 150px; } #title .logo p { font-size: 15px; } }
+  #buzz span { gap: 8px; }
+  @media (max-width: 520px) { #buzz { width: 150px; } #buzz span em { display: none; } #banner { top: calc(24vh + var(--st)); width: 92vw; } #title .logo p { font-size: 15px; } }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>

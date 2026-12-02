@@ -1,0 +1,56 @@
+name: Deploy to GitHub Pages
+
+# Builds the game, boots it in a headless browser (fails on any console error), then publishes dist/.
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+# Custom domain: set a repository variable CNAME (Settings -> Secrets and variables -> Actions -> Variables),
+# e.g. ecusimulator.com, and add the same domain under Settings -> Pages.
+
+on:
+  push:
+    branches: [main, claude/east-carolina-university-sim-ergh87]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npm run build
+        env:
+          CNAME: ${{ vars.CNAME }}
+      - name: Headless boot check
+        run: |
+          npx playwright install --with-deps chromium
+          python3 -I tools/serve.py 8124 dist &
+          sleep 2
+          node tools/check.mjs 'http://127.0.0.1:8124/?q=low'
+          node tools/check.mjs 'http://127.0.0.1:8124/?q=low&play'
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

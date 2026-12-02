@@ -63,13 +63,18 @@ The Grid neighbourhood up to the Tar River. Built with the `campus-simulator` sk
 
 The Mall (way 364547020) is the spawn lawn.
 
-## Signature mechanic: tailgate cheers
+## Signature mechanic: tailgate cheers and the shotgun
 
-Purple-and-gold coolers sit at tailgates around the stadium, on the Mall and on Grid porches. Walk up and press
-E (or tap the button) to crack a cold one. A **Buzz** meter fills: the camera gets a gentle sway and the walk a
-little wobble. Fountains and water coolers bring it down ("hydrate"). Max it out and your friends walk you home
-to a porch in The Grid for a nap, and the meter resets. Light-hearted, never graphic; the title screen carries a
-small "21+ — drink responsibly" note.
+Purple-and-gold coolers sit at tailgates around the stadium, on the Mall and on Grid porches. Walk up and:
+- press **E** (or tap 🥤) to crack a cold one;
+- **hold Q** (or hold 🍺) to **shotgun** one: a needle sweeps across a meter and you release it in the gold zone.
+  A clean release is a SHOTGUN with a time (personal best saved on the device) and the tailgate cheers; a miss is a
+  foamy fumble.
+
+A **Buzz** meter fills (shotgun more than a sip): the camera gets a gentle sway and the walk a little drift. The
+Wright Fountain and blue water coolers bring it down ("hydrate"). Max it out and your friends walk you home to a
+porch in The Grid; the meter resets and the clock jumps ahead. Light-hearted, never graphic; the title screen
+carries a "21+ · drink responsibly" note.
 
 ## Devices
 

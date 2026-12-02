@@ -1,18 +1,19 @@
 {
-  "name": "campus",
+  "name": "ecu-simulator",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Unofficial walkable 1:1 ECU campus in the browser",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node tools/build.mjs",
+    "serve": "python3 -I tools/serve.py 8123",
+    "serve:dist": "python3 -I tools/serve.py 8124 dist",
+    "check": "node tools/check.mjs http://127.0.0.1:8124/",
+    "bake": "python3 -I tools/build_world.py"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mjseetoo/Campus.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "license": "UNLICENSED",
   "bugs": {
     "url": "https://github.com/mjseetoo/Campus/issues"
   },
@@ -21,6 +22,9 @@
     "three": "0.160.0"
   },
   "devDependencies": {
-    "esbuild": "0.24.0"
-  }
+    "esbuild": "0.24.0",
+    "playwright": "1.63.0"
+  },
+  "private": true,
+  "type": "module"
 }
