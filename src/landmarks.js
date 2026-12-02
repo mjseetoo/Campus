@@ -1,0 +1,296 @@
+// Hand-built landmarks: the Cupola, Wright Auditorium's portico and fountain, Dowdy-Ficklen Stadium.
+// Modelled from the OSM footprints plus general knowledge of the buildings; no reference photos were viewed in
+// this pass, so details marked "inferred" should be checked against real photos and corrected.
+import * as THREE from 'three';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
+import { litMaterial } from './env.js';
+import { colored, obbOf, ringCentroid, PALETTE, pointInRing } from './world.js';
+
+const WHITE = '#f6efe2', CREAM = '#efe4cc', BRICK = '#a9503a', STONE = '#d8ccb4', CONCRETE = '#bdb5aa';
+
+function at(geo, x, y, z, ry = 0) { geo.rotateY(ry); geo.translate(x, y, z); return geo; }
+
+// ------------------------------------------------------------------ The Cupola (the Mall)
+export function buildCupola(world, collider) {
+  const r = world.lm.cupola;
+  if (!r) return null;
+  const [cx, cz] = ringCentroid(r);
+  const P = [];
+  const oct = (rt, rb, h, y, hex) => P.push(colored(at(new THREE.CylinderGeometry(rt, rb, h, 8), cx, y + h / 2, cz, Math.PI / 8), hex));
+  oct(4.0, 4.1, 0.18, 0, STONE);                 // paving step
+  oct(3.4, 3.5, 0.55, 0.18, BRICK);              // brick plinth
+  oct(2.75, 2.75, 1.5, 0.73, WHITE);             // panelled base
+  oct(2.95, 2.95, 0.22, 2.23, CREAM);            // base cornice
+  // Eight posts and round arches between them (the open belfry).
+  const R = 2.5;
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    P.push(colored(at(new THREE.CylinderGeometry(0.17, 0.2, 2.7, 8), cx + Math.cos(a) * R, 2.45 + 1.35, cz + Math.sin(a) * R), WHITE));
+    const am = a + Math.PI / 8, chord = 2 * R * Math.sin(Math.PI / 8);
+    const arch = new THREE.TorusGeometry(chord / 2 - 0.12, 0.11, 4, 10, Math.PI);
+    arch.rotateY(-am + Math.PI / 2);
+    arch.translate(cx + Math.cos(am) * R * Math.cos(Math.PI / 8), 4.35, cz + Math.sin(am) * R * Math.cos(Math.PI / 8));
+    P.push(colored(arch, WHITE));
+  }
+  oct(2.85, 2.85, 0.55, 5.15, WHITE);            // entablature
+  oct(3.1, 3.1, 0.2, 5.7, CREAM);                // cornice
+  // Dome (inferred: patinated copper) and a small lantern with a gold finial.
+  const dome = new THREE.SphereGeometry(2.55, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(1, 0.95, 1);
+  P.push(colored(at(dome, cx, 5.9, cz), '#5f8c7d', (x, y) => 0.85 + 0.2 * ((y - 5.9) / 2.4)));
+  oct(0.55, 0.6, 0.9, 8.2, WHITE);
+  P.push(colored(at(new THREE.ConeGeometry(0.7, 0.8, 8), cx, 9.5, cz), '#5f8c7d'));
+  P.push(colored(at(new THREE.SphereGeometry(0.18, 8, 6), cx, 10.0, cz), PALETTE.gold));
+  P.push(colored(at(new THREE.CylinderGeometry(0.03, 0.05, 1.1, 5), cx, 10.6, cz), PALETTE.gold));
+  const mesh = new THREE.Mesh(mergeGeometries(P), litMaterial({ vertexColors: true }));
+  mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'cupola';
+  collider.addCircle(cx, cz, 3.6);
+  return { mesh, pos: [cx, cz], look: 6 };
+}
+
+// ------------------------------------------------------------------ Wright Auditorium portico + Wright Fountain
+export function buildWright(world, collider) {
+  const group = new THREE.Group(); group.name = 'wright';
+  const out = { group, pos: null, fountain: null, sprays: [] };
+  const r = world.lm.wright, f = world.lm.fountain;
+  if (r) {
+    const o = obbOf(r).pts;
+    const [cx, cz] = ringCentroid(r);
+    out.pos = [cx, cz];
+    // Front = the side of the oriented box facing the fountain (the Mall side).
+    let best = null;
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4, mx = (o[2 * i] + o[2 * j]) / 2, mz = (o[2 * i + 1] + o[2 * j + 1]) / 2;
+      const d = f ? Math.hypot(mx - f[0], mz - f[1]) : -Math.hypot(mx, mz);
+      if (!best || d < best.d) best = { d, mx, mz, len: Math.hypot(o[2 * j] - o[2 * i], o[2 * j + 1] - o[2 * i + 1]), ax: o[2 * j] - o[2 * i], az: o[2 * j + 1] - o[2 * i + 1] };
+    }
+    const ox = best.mx - cx, oz = best.mz - cz, ol = Math.hypot(ox, oz);
+    const nx = ox / ol, nz = oz / ol;                    // outward
+    const ang = Math.atan2(nx, nz);                      // rotate local +z to outward
+    const W = Math.min(best.len * 0.62, 22), D = 5.5, H = 9.2, base = 1.3;
+    const P = [];
+    const L = (geo, lx, ly, lz) => { geo.translate(lx, ly, lz); geo.rotateY(ang); geo.translate(best.mx, 0, best.mz); return geo; };
+    P.push(colored(L(new THREE.BoxGeometry(W + 2, base, D + 1), 0, base / 2, D / 2), STONE));
+    // Steps: proper stair (each step lower and further out).
+    for (let s = 0; s < 4; s++) {
+      const h = base * (4 - s) / 4;
+      P.push(colored(L(new THREE.BoxGeometry(W * 0.7, h, 0.42), 0, h / 2, D + 0.5 + 0.21 + s * 0.42), STONE));
+    }
+    const nCol = 6;
+    for (let i = 0; i < nCol; i++) {
+      const lx = -W / 2 + 1.2 + i * (W - 2.4) / (nCol - 1);
+      P.push(colored(L(new THREE.CylinderGeometry(0.46, 0.55, H - 1.6, 12), lx, base + 0.4 + (H - 1.6) / 2, D - 0.9), WHITE, (x, y) => 0.92 + 0.08 * ((y - base) / H)));
+      P.push(colored(L(new THREE.BoxGeometry(1.3, 0.4, 1.3), lx, base + 0.2, D - 0.9), CREAM));
+      P.push(colored(L(new THREE.BoxGeometry(1.4, 0.45, 1.4), lx, base + H - 1.2 + 0.22, D - 0.9), CREAM));
+    }
+    P.push(colored(L(new THREE.BoxGeometry(W + 0.6, 1.5, D + 0.4), 0, base + H - 0.75 + 0.45, D / 2), WHITE));
+    // Pediment: a triangular prism.
+    const tri = new THREE.Shape(); tri.moveTo(-W / 2 - 0.4, 0); tri.lineTo(W / 2 + 0.4, 0); tri.lineTo(0, 3.4); tri.closePath();
+    const ped = new THREE.ExtrudeGeometry(tri, { depth: D + 0.6, bevelEnabled: false });
+    P.push(colored(L(ped, 0, base + H + 0.45, -0.1), WHITE));
+    // Tympanum inset (a slightly darker cream).
+    const tri2 = new THREE.Shape(); tri2.moveTo(-W / 2 + 0.9, 0); tri2.lineTo(W / 2 - 0.9, 0); tri2.lineTo(0, 2.6); tri2.closePath();
+    P.push(colored(L(new THREE.ShapeGeometry(tri2), 0, base + H + 0.75, D + 0.55), CREAM));
+    const mesh = new THREE.Mesh(mergeGeometries(P.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => { if (g.attributes.uv) g.deleteAttribute('uv'); return g; })), litMaterial({ vertexColors: true }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    // Columns and the podium block the player; the steps are walkable up to the podium edge.
+    for (let i = 0; i < nCol; i++) {
+      const lx = -W / 2 + 1.2 + i * (W - 2.4) / (nCol - 1), lz = D - 0.9;
+      const c = Math.cos(ang), s = Math.sin(ang);
+      collider.addCircle(best.mx + lx * c + lz * s, best.mz - lx * s + lz * c, 0.6);
+    }
+    out.front = [best.mx + nx * (D + 8), best.mz + nz * (D + 8)];
+  }
+  if (f) {
+    const [fx, fz] = f;
+    out.fountain = [fx, fz];
+    const P = [];
+    // Basin: a round brick wall with a stone coping (inferred), water inside, a two-tier centrepiece.
+    const wall = new THREE.LatheGeometry([new THREE.Vector2(5.4, 0), new THREE.Vector2(6.0, 0), new THREE.Vector2(6.0, 0.55), new THREE.Vector2(5.4, 0.55), new THREE.Vector2(5.4, 0)], 28);
+    P.push(colored(at(wall, fx, 0, fz), BRICK));
+    const cop = new THREE.LatheGeometry([new THREE.Vector2(5.3, 0.55), new THREE.Vector2(6.15, 0.55), new THREE.Vector2(6.15, 0.68), new THREE.Vector2(5.3, 0.68), new THREE.Vector2(5.3, 0.55)], 28);
+    P.push(colored(at(cop, fx, 0, fz), STONE));
+    P.push(colored(at(new THREE.CylinderGeometry(0.6, 0.85, 1.4, 12), fx, 0.7, fz), STONE));
+    P.push(colored(at(new THREE.LatheGeometry([new THREE.Vector2(0.3, 0), new THREE.Vector2(2.2, 0.45), new THREE.Vector2(2.25, 0.6), new THREE.Vector2(0.3, 0.4)], 20), fx, 1.4, fz), STONE));
+    P.push(colored(at(new THREE.CylinderGeometry(0.25, 0.35, 1.0, 10), fx, 2.3, fz), STONE));
+    P.push(colored(at(new THREE.LatheGeometry([new THREE.Vector2(0.2, 0), new THREE.Vector2(1.1, 0.3), new THREE.Vector2(1.15, 0.4), new THREE.Vector2(0.2, 0.3)], 16), fx, 2.8, fz), STONE));
+    const water = new THREE.CircleGeometry(5.4, 28).rotateX(-Math.PI / 2); water.translate(fx, 0.42, fz);
+    P.push(colored(water, '#6aa9b4'));
+    const mesh = new THREE.Mesh(mergeGeometries(P.map((g) => { if (g.attributes.uv) g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; })), litMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    // Spray: soft translucent jets, animated in update().
+    const sprayMat = new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.45, depthWrite: false });
+    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.5, 2.6, 10, 1, true).translate(0, 1.3, 0), sprayMat);
+    jet.position.set(fx, 3.1, fz); group.add(jet); out.sprays.push(jet);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 4, 10, Math.PI * 0.8), sprayMat);
+      arc.position.set(fx + Math.cos(a) * 2.9, 1.6, fz + Math.sin(a) * 2.9);
+      arc.rotation.y = -a; arc.rotation.z = Math.PI * 0.1;
+      group.add(arc); out.sprays.push(arc);
+    }
+    collider.addCircle(fx, fz, 6.25);
+  }
+  out.update = (t) => {
+    out.sprays.forEach((s, i) => { s.scale.y = 0.9 + 0.12 * Math.sin(t * 9 + i * 1.7); });
+  };
+  return out;
+}
+
+// ------------------------------------------------------------------ Dowdy-Ficklen Stadium
+function fieldTexture() {
+  const cv = document.createElement('canvas'); cv.width = 1600; cv.height = 768;
+  const g = cv.getContext('2d');
+  // 125 m x 60 m of turf; the field is 109.7 m x 48.8 m centred.
+  const s = 1600 / 125, ox = (125 - 109.7) / 2 * s, oy = (60 - 48.8) / 2 * s, FW = 109.7 * s, FH = 48.8 * s;
+  g.fillStyle = '#4f9a3f'; g.fillRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < 24; i++) { g.fillStyle = i % 2 ? '#56a345' : '#4a933b'; g.fillRect(ox + 9.14 * s + i * 4.57 * s, oy, 4.57 * s, FH); }
+  // End zones (purple) with gold lettering.
+  g.fillStyle = '#4b2378'; g.fillRect(ox, oy, 9.14 * s, FH); g.fillRect(ox + FW - 9.14 * s, oy, 9.14 * s, FH);
+  g.fillStyle = PALETTE.gold; g.font = `bold ${Math.round(6 * s)}px "Arial Black", Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [x, rot] of [[ox + 4.57 * s, -Math.PI / 2], [ox + FW - 4.57 * s, Math.PI / 2]]) {
+    g.save(); g.translate(x, oy + FH / 2); g.rotate(rot); g.fillText('PIRATES', 0, 0); g.restore();
+  }
+  g.strokeStyle = '#ffffff'; g.lineWidth = 0.15 * s;
+  g.strokeRect(ox, oy, FW, FH);
+  for (let yd = 0; yd <= 100; yd += 5) {
+    const x = ox + 9.14 * s + yd * 0.9144 * s;
+    g.lineWidth = (yd % 10 === 0 ? 0.2 : 0.12) * s;
+    g.beginPath(); g.moveTo(x, oy); g.lineTo(x, oy + FH); g.stroke();
+  }
+  g.fillStyle = '#ffffff'; g.font = `bold ${Math.round(1.8 * s)}px Arial, sans-serif`;
+  for (let yd = 10; yd <= 90; yd += 10) {
+    const x = ox + 9.14 * s + yd * 0.9144 * s, n = yd <= 50 ? yd : 100 - yd;
+    g.fillText(String(n), x, oy + 7 * s); g.save(); g.translate(x, oy + FH - 7 * s); g.rotate(Math.PI); g.fillText(String(n), 0, 0); g.restore();
+  }
+  // Midfield: a simple gold star-burst (not a logo).
+  g.fillStyle = 'rgba(253,200,47,0.85)'; g.beginPath(); g.arc(ox + FW / 2, oy + FH / 2, 4.5 * s, 0, 6.283); g.fill();
+  g.fillStyle = '#4b2378'; g.beginPath(); g.arc(ox + FW / 2, oy + FH / 2, 3.6 * s, 0, 6.283); g.fill();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+export function buildStadium(world, collider) {
+  const r = world.lm.stadium;
+  if (!r) return null;
+  const ob = obbOf(r).pts;
+  const c0 = new THREE.Vector2(ob[0], ob[1]), c1 = new THREE.Vector2(ob[2], ob[3]), c2 = new THREE.Vector2(ob[4], ob[5]);
+  const e0 = c1.clone().sub(c0), e1 = c2.clone().sub(c1);
+  let lu = (e0.length() >= e1.length() ? e0 : e1).clone().normalize();
+  if (lu.y > 0) lu.negate();                         // lu points toward the north end (smaller z)
+  const su = new THREE.Vector2(-lu.y, lu.x);
+  const [cx, cz] = ringCentroid(r);
+  const W = (a, b) => [cx + lu.x * a + su.x * b, cz + lu.y * a + su.y * b]; // a along field (north +), b across
+  const group = new THREE.Group(); group.name = 'stadium';
+  const ang = Math.atan2(lu.x, lu.y);                // rotation taking local +z to lu
+
+  // Field.
+  const fgeo = new THREE.PlaneGeometry(60, 125).rotateX(-Math.PI / 2);
+  const uvs = fgeo.attributes.uv; for (let i = 0; i < uvs.count; i++) { const u = uvs.getX(i), v = uvs.getY(i); uvs.setXY(i, v, 1 - u); }
+  fgeo.rotateY(ang); fgeo.translate(cx, 0.04, cz);
+  const field = new THREE.Mesh(fgeo, litMaterial({ map: fieldTexture() }));
+  field.receiveShadow = true; group.add(field);
+
+  // Bowl: stepped rows around a rounded rectangle, open at the north end (inferred).
+  const HX = 33, HZ = 69, CR = 22, ROWS = 22, DEP = 1.8, RISE = 0.72, FRONT = 2.2;
+  const loop = [];
+  const step = 3;
+  // Walk the rounded rectangle clockwise from the north end of the east side.
+  const segs = [];
+  const arc = (ax, az, a0, a1) => { const n = Math.ceil(Math.abs(a1 - a0) * CR / step); for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; segs.push([ax + Math.cos(a) * CR, az + Math.sin(a) * CR, Math.cos(a), Math.sin(a)]); } };
+  const line = (x0, z0, x1, z1, nx, nz) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(L / step); for (let i = 0; i <= n; i++) segs.push([x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, nx, nz]); };
+  // local frame: lx across (east +), lz along (north +)
+  line(HX, HZ - CR - 6, HX, -HZ + CR, 1, 0);                        // east side, north to south
+  arc(HX - CR, -HZ + CR, 0, -Math.PI / 2);                          // SE corner
+  line(HX - CR, -HZ, -HX + CR, -HZ, 0, -1);                         // south end
+  arc(-HX + CR, -HZ + CR, -Math.PI / 2, -Math.PI);                  // SW corner
+  line(-HX, -HZ + CR, -HX, HZ - CR - 6, -1, 0);                     // west side, south to north
+  for (const s of segs) if (!loop.length || Math.hypot(s[0] - loop[loop.length - 1][0], s[1] - loop[loop.length - 1][1]) > 0.3) loop.push(s);
+  const toW = (lx, lz) => W(lz, lx);
+  const pos = [], col = [];
+  const seat = new THREE.Color('#4e2b7c'), seatGold = new THREE.Color('#d9ab2a'), conc = new THREE.Color(CONCRETE), conc2 = new THREE.Color('#a59d93'), brick = new THREE.Color('#9f4c38');
+  const quad = (a, b, c, d, cc) => { for (const p of [a, b, c, a, c, d]) { pos.push(...p); col.push(cc.r, cc.g, cc.b); } };
+  const P3 = (lx, lz, y) => { const [x, z] = toW(lx, lz); return [x, y, z]; };
+  for (let k = 0; k < loop.length - 1; k++) {
+    const [ax, az, anx, anz] = loop[k], [bx, bz, bnx, bnz] = loop[k + 1];
+    for (let i = 0; i < ROWS; i++) {
+      const o0 = i * DEP, o1 = (i + 1) * DEP, h0 = FRONT + i * RISE, h1 = FRONT + (i + 1) * RISE;
+      const sec = Math.floor(k / 6) % 9 === 4 ? seatGold : seat;     // a gold block every so often
+      quad(P3(ax + anx * o0, az + anz * o0, h0), P3(bx + bnx * o0, bz + bnz * o0, h0), P3(bx + bnx * o1, bz + bnz * o1, h0), P3(ax + anx * o1, az + anz * o1, h0), i % 2 ? sec : conc);
+      quad(P3(ax + anx * o1, az + anz * o1, h0), P3(bx + bnx * o1, bz + bnz * o1, h0), P3(bx + bnx * o1, bz + bnz * o1, h1), P3(ax + anx * o1, az + anz * o1, h1), conc2);
+    }
+    const oN = ROWS * DEP, hN = FRONT + ROWS * RISE;
+    quad(P3(ax, az, 0), P3(bx, bz, 0), P3(bx, bz, FRONT), P3(ax, az, FRONT), new THREE.Color('#6d4a96'));   // padded front wall
+    quad(P3(ax + anx * oN, az + anz * oN, hN), P3(bx + bnx * oN, bz + bnz * oN, hN), P3(bx + bnx * oN, bz + bnz * oN, 0), P3(ax + anx * oN, az + anz * oN, 0), brick);  // back wall
+    quad(P3(ax + anx * oN, az + anz * oN, hN), P3(bx + bnx * oN, bz + bnz * oN, hN), P3(bx + bnx * (oN + 0.6), bz + bnz * (oN + 0.6), hN), P3(ax + anx * (oN + 0.6), az + anz * (oN + 0.6), hN), conc);
+  }
+  // End caps at the open north ends: the stepped profile as a flat wall.
+  for (const end of [loop[0], loop[loop.length - 1]]) {
+    const [ex, ez, enx, enz] = end;
+    for (let i = 0; i < ROWS; i++) {
+      const o0 = i * DEP, o1 = (i + 1) * DEP, h = FRONT + (i + 1) * RISE;
+      quad(P3(ex + enx * o0, ez + enz * o0, 0), P3(ex + enx * o1, ez + enz * o1, 0), P3(ex + enx * o1, ez + enz * o1, h), P3(ex + enx * o0, ez + enz * o0, h), brick);
+    }
+  }
+  const bowl = new THREE.BufferGeometry();
+  bowl.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  bowl.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  bowl.computeVertexNormals();
+  const parts = [bowl];
+  // West-side press box and upper deck block (inferred massing).
+  const hN = FRONT + ROWS * RISE, oN = ROWS * DEP;
+  const box = (lx, lz, y, sx, sy, sz, hex) => {
+    const g = new THREE.BoxGeometry(sx, sy, sz); g.translate(lx, y + sy / 2, lz);
+    // local (lx across, lz along) -> world: x' = cx + lu.x*lz + su.x*lx, z' = cz + lu.y*lz + su.y*lx
+    const m = new THREE.Matrix4().set(su.x, 0, lu.x, cx, 0, 1, 0, 0, su.y, 0, lu.y, cz, 0, 0, 0, 1);
+    g.applyMatrix4(m);
+    return colored(g, hex);
+  };
+  const pbx = -HX - oN + 7;
+  parts.push(box(pbx - 2, -5, hN, 14, 3.2, 92, CONCRETE));
+  parts.push(box(pbx - 2.2, -5, hN + 3.2, 13.4, 5.2, 90, '#2a2f3a'));      // glass band
+  parts.push(box(pbx - 2, -5, hN + 8.4, 14.6, 1.2, 93, '#efe8de'));
+  parts.push(box(pbx - 2, -5, hN + 9.6, 13, 0.6, 90, PALETTE.purple));
+  for (let i = 0; i < 6; i++) parts.push(box(pbx - 6, -48 + i * 17.5, 0, 2.2, hN, 2.2, '#a59d93'));
+  // Scoreboard at the open north end, facing the field.
+  parts.push(box(0, HZ + 12, 0, 1.2, 14, 1.2, '#3d3d45')); parts.push(box(-12, HZ + 12, 0, 1.2, 14, 1.2, '#3d3d45')); parts.push(box(12, HZ + 12, 0, 1.2, 14, 1.2, '#3d3d45'));
+  parts.push(box(0, HZ + 12, 12, 34, 11, 1.6, '#2b2440'));
+  parts.push(box(0, HZ + 12, 23, 34, 1.4, 1.8, PALETTE.purple));
+  // Light towers at the four corners.
+  const towers = [[HX + oN + 4, -HZ + 10], [-HX - oN - 4, -HZ + 10], [HX + oN + 4, HZ - 14], [-HX - oN - 18, HZ - 14]];
+  for (const [lx, lz] of towers) parts.push(box(lx, lz, 0, 1.0, 42, 1.0, '#8a8a90'));
+  const geo = mergeGeometries(parts.map((g) => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); return g; }));
+  const mesh = new THREE.Mesh(geo, litMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
+  // Emissive parts: light banks and the scoreboard screen glow at night.
+  const em = [];
+  for (const [lx, lz] of towers) em.push(box(lx, lz, 42, 9, 4, 1.2, '#fff2cf'));
+  em.push(box(0, HZ + 11.1, 13, 31, 8.5, 0.3, '#ffd88a'));
+  const emesh = new THREE.Mesh(mergeGeometries(em.map((g) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); return g; })), litMaterial({ vertexColors: true, emissiveNight: true }));
+  group.add(emesh);
+
+  // Colliders: front wall and back wall of the bowl, end caps, tower and scoreboard legs.
+  const front = [], back = [];
+  for (const [x, z, nx, nz] of loop) { front.push(...toW(x, z)); back.push(...toW(x + nx * oN, z + nz * oN)); }
+  collider.addRing(front, false); collider.addRing(back, false);
+  for (const end of [loop[0], loop[loop.length - 1]]) { const [ex, ez, enx, enz] = end; collider.addRing([...toW(ex, ez), ...toW(ex + enx * oN, ez + enz * oN)], false); }
+  for (const [lx, lz] of towers) { const [x, z] = toW(lx, lz); collider.addCircle(x, z, 0.9); }
+  for (const lx of [-12, 0, 12]) { const [x, z] = toW(lx, HZ + 12); collider.addCircle(x, z, 0.9); }
+  for (let i = 0; i < 6; i++) { const [x, z] = toW(pbx - 6, -48 + i * 17.5); collider.addCircle(x, z, 1.4); }
+
+  // Footprint of the bowl (for skipping OSM buildings that overlap it).
+  const foot = [];
+  for (const [x, z, nx, nz] of loop) foot.push(...toW(x + nx * (oN + 2), z + nz * (oN + 2)));
+  return { group, pos: [cx, cz], north: toW(0, HZ + 30), foot, frame: { cx, cz, lu, su, HX, HZ, oN }, toW };
+}
+
+export function stadiumSkipIds(world, stadium) {
+  const ids = new Set();
+  if (!stadium) return ids;
+  for (const b of world.buildings) {
+    const [x, z] = ringCentroid(b.ring);
+    if (pointInRing(x, z, stadium.foot)) ids.add(b.id);
+  }
+  return ids;
+}

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ECU Simulator</title>
+<meta name="description" content="Walk East Carolina University's main campus and The Grid at 1:1 in your browser. An unofficial fan project.">
+<meta name="theme-color" content="#2a1442">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23592a8a'/%3E%3Ccircle cx='16' cy='17' r='8' fill='%23fdc82f'/%3E%3Crect x='14.5' y='4' width='3' height='7' rx='1.5' fill='%23fdc82f'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ink: #fff4e2; --gold: #fdc82f; --purple: #592a8a; --deep: #2a1442;
+    --panel: rgba(46, 20, 78, 0.66); --edge: rgba(253, 200, 47, 0.55);
+    --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Trebuchet MS", system-ui, sans-serif;
+    --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
+    --buzz: 0;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); color: var(--ink); font-family: var(--font); user-select: none; -webkit-user-select: none; touch-action: none; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 18px; backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2); box-shadow: 0 10px 40px rgba(20, 6, 40, 0.35); }
+  button { font: inherit; color: var(--ink); background: rgba(255, 244, 226, 0.08); border: 1px solid var(--edge); border-radius: 999px; padding: 12px 26px; font-size: 17px; cursor: pointer; min-height: 44px; transition: background .15s, transform .15s; }
+  button:hover { background: rgba(253, 200, 47, 0.22); } button:active { transform: scale(0.97); }
+  button.primary { background: var(--gold); color: var(--deep); border-color: var(--gold); font-weight: 700; }
+  button.primary:hover { background: #ffd95c; }
+  a { color: var(--ink); }
+
+  /* Loading curtain: paints before any JS. */
+  #curtain { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: radial-gradient(120% 90% at 50% 100%, #ffb36b 0%, #c76a8e 38%, #4b2a7a 72%, #2a1442 100%); transition: opacity 1.2s ease; }
+  #curtain.done { opacity: 0; pointer-events: none; }
+  #curtain .box { width: min(340px, 78vw); text-align: center; }
+  #curtain h1 { font-size: clamp(34px, 8vw, 54px); margin: 0 0 6px; letter-spacing: 0.5px; font-weight: 800; }
+  #curtain .sub { opacity: 0.75; font-size: 15px; margin-bottom: 26px; }
+  #bar { height: 6px; border-radius: 6px; background: rgba(255, 244, 226, 0.18); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 100%; background: var(--gold); transform-origin: 0 50%; transform: scaleX(0.02); transition: transform .3s ease; }
+  #status { margin-top: 12px; font-size: 13px; opacity: 0.7; min-height: 1.3em; }
+  #status.err { opacity: 1; background: rgba(120, 20, 40, 0.5); padding: 10px 12px; border-radius: 12px; }
+
+  /* Title. */
+  #title { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 16px calc(48px + var(--sb)); pointer-events: none; background: linear-gradient(to top, rgba(42, 20, 66, 0.55), rgba(42, 20, 66, 0) 55%); }
+  #title.on { display: flex; }
+  #title .logo { text-align: center; margin-bottom: 26px; }
+  #title .logo h1 { margin: 0; font-size: clamp(44px, 11vw, 96px); font-weight: 900; letter-spacing: 1px; line-height: 0.95; text-shadow: 0 4px 0 rgba(42, 20, 66, 0.6), 0 10px 40px rgba(42, 20, 66, 0.5); }
+  #title .logo h1 em { font-style: normal; display: inline-block; transform: rotate(-4deg); background: var(--purple); border: 2px solid var(--gold); border-radius: 16px; padding: 0 14px 4px; margin-right: 10px; }
+  #title .logo p { margin: 12px 0 0; opacity: 0.8; font-size: 17px; }
+  #title .menu { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; pointer-events: auto; }
+  #title .fine { margin-top: 18px; font-size: 12px; opacity: 0.6; text-align: center; pointer-events: auto; }
+
+  /* HUD. */
+  #hud { display: none; } #hud.on { display: block; }
+  #clock { position: fixed; z-index: 5; top: calc(14px + var(--st)); left: calc(14px + var(--sl)); padding: 8px 14px; font-size: 15px; min-height: 40px; display: flex; align-items: center; gap: 8px; }
+  #topright { position: fixed; z-index: 5; top: calc(14px + var(--st)); right: calc(14px + var(--sr)); display: flex; gap: 8px; align-items: center; }
+  #topright button { padding: 0; width: 44px; height: 44px; font-size: 18px; }
+  #buzz { position: fixed; z-index: 5; top: calc(64px + var(--st)); left: calc(14px + var(--sl)); width: 190px; padding: 8px 12px 10px; font-size: 12px; }
+  #buzz span { opacity: 0.8; display: flex; justify-content: space-between; }
+  #buzz .track { height: 8px; border-radius: 6px; background: rgba(255, 244, 226, 0.15); margin-top: 6px; overflow: hidden; }
+  #buzz i { display: block; height: 100%; background: linear-gradient(90deg, #ffe08a, var(--gold), #ff9a3c); transform-origin: 0 50%; transform: scaleX(0); transition: transform .4s ease; }
+  #buzz.hot i { animation: pulse 0.8s ease-in-out infinite alternate; }
+  @keyframes pulse { to { filter: brightness(1.35); } }
+  #stats { margin-top: 6px; opacity: 0.65; font-size: 11px; }
+  #banner { position: fixed; z-index: 5; top: calc(18vh + var(--st)); left: 50%; transform: translate(-50%, -10px); text-align: center; opacity: 0; transition: opacity .6s, transform .6s; pointer-events: none; text-shadow: 0 2px 16px rgba(42, 20, 66, 0.7); }
+  #banner.on { opacity: 1; transform: translate(-50%, 0); }
+  #banner b { display: block; font-size: clamp(26px, 5vw, 42px); font-weight: 800; }
+  #banner span { display: block; font-size: 15px; opacity: 0.75; margin-top: 4px; }
+  #toast { position: fixed; z-index: 6; bottom: calc(150px + var(--sb)); left: 50%; transform: translate(-50%, 10px); padding: 10px 18px; opacity: 0; transition: opacity .3s, transform .3s; pointer-events: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+  #toast.big { font-size: 22px; font-weight: 800; }
+  #prompt { position: fixed; z-index: 5; bottom: calc(96px + var(--sb)); left: 50%; transform: translateX(-50%); padding: 9px 16px; font-size: 15px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+  #prompt.on { opacity: 1; }
+  #prompt b { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 6px; background: var(--gold); color: var(--deep); text-align: center; }
+  #shotgun { position: fixed; z-index: 7; left: 50%; bottom: calc(190px + var(--sb)); transform: translateX(-50%); width: min(420px, 84vw); padding: 12px 16px 16px; display: none; text-align: center; }
+  #shotgun.on { display: block; }
+  #shotgun .lbl { font-weight: 800; letter-spacing: 1px; margin-bottom: 10px; }
+  #shotgun .meter { position: relative; height: 16px; border-radius: 10px; background: rgba(255, 244, 226, 0.15); }
+  #shotgun .zone { position: absolute; top: 0; bottom: 0; background: var(--gold); border-radius: 8px; }
+  #shotgun .needle { position: absolute; top: -6px; bottom: -6px; width: 4px; margin-left: -2px; background: var(--ink); border-radius: 2px; box-shadow: 0 0 8px rgba(255, 244, 226, 0.8); }
+  #minimap { position: fixed; z-index: 5; right: calc(14px + var(--sr)); bottom: calc(14px + var(--sb)); width: 150px; height: 150px; border-radius: 50%; border: 2px solid var(--edge); box-shadow: 0 8px 30px rgba(20, 6, 40, 0.4); }
+  #credit { position: fixed; z-index: 5; left: calc(10px + var(--sl)); bottom: calc(6px + var(--sb)); font-size: 10px; opacity: 0.55; }
+  #map { position: fixed; inset: 0; z-index: 12; display: none; place-items: center; background: rgba(30, 12, 52, 0.6); }
+  #map.on { display: grid; }
+  #map .panel { padding: 14px; text-align: center; }
+  #map .hint { font-size: 13px; opacity: 0.7; margin-top: 8px; }
+  #vignette { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(40, 10, 50, calc(0.22 + var(--buzz) * 0.35)) 100%); }
+  #fade { position: fixed; inset: 0; z-index: 15; background: #1a0b2c; opacity: 0; pointer-events: none; transition: opacity 1.2s; display: grid; place-items: center; text-align: center; padding: 24px; font-size: 20px; }
+  #fade.on { opacity: 1; pointer-events: auto; }
+
+  /* Sheets: settings and customize. */
+  .sheet { position: fixed; z-index: 13; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px; display: none; }
+  .sheet.on { display: block; }
+  .sheet h2 { margin: 0 0 12px; font-size: 22px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0; font-size: 15px; }
+  .row span { opacity: 0.8; }
+  .seg { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .seg button { padding: 6px 12px; font-size: 14px; min-height: 36px; }
+  .seg button.sel { background: var(--gold); color: var(--deep); }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .swatches button { width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 244, 226, 0.4); }
+  .swatches button.sel { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+  input[type=range] { width: 160px; accent-color: var(--gold); }
+  .sheet .close { width: 100%; margin-top: 10px; }
+
+  /* Touch controls. */
+  #touch { display: none; }
+  body.touch #hud.on #touch { display: block; }
+  .stick { position: fixed; z-index: 4; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255, 244, 226, 0.35); background: rgba(46, 20, 78, 0.25); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .stick.on { opacity: 1; }
+  .knob { position: absolute; left: 31px; top: 31px; width: 46px; height: 46px; border-radius: 50%; background: rgba(255, 244, 226, 0.8); }
+  .tbtns { position: fixed; z-index: 5; right: calc(176px + var(--sr)); bottom: calc(18px + var(--sb)); display: flex; flex-direction: column; gap: 12px; }
+  .tbtns button { width: 62px; height: 62px; padding: 0; font-size: 26px; background: var(--panel); }
+  .tbtns .needs { display: none; }
+  body.can-act .tbtns .needs { display: block; }
+  body.touch #minimap { width: 128px; height: 128px; }
+  body.touch #prompt { bottom: calc(160px + var(--sb)); }
+  @media (max-width: 520px) { #buzz { width: 150px; } #title .logo p { font-size: 15px; } }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+
+<div id="curtain">
+  <div class="box">
+    <h1>ECU Simulator</h1>
+    <div class="sub">Greenville, North Carolina</div>
+    <div id="bar"><i></i></div>
+    <div id="status">Loading the campus…</div>
+  </div>
+</div>
+
+<div id="title">
+  <div class="logo">
+    <h1><em>ECU</em>Simulator</h1>
+    <p>Main campus, The Grid and game day in Greenville. Walk it all at 1:1.</p>
+  </div>
+  <div class="menu">
+    <button class="primary" id="play">Play</button>
+    <button id="customize">Customize</button>
+    <button id="settingsBtn">Settings</button>
+  </div>
+  <div class="fine">Unofficial fan project, not affiliated with East Carolina University · 21+ · drink responsibly ·
+    map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+</div>
+
+<div id="hud">
+  <div id="clock" class="panel">☀️ <span>5:00 PM</span></div>
+  <div id="topright">
+    <button class="panel" id="timeBtn" title="Skip ahead an hour (T)">⏩</button>
+    <button class="panel" id="mapBtn" title="Map (M)">🗺️</button>
+    <button class="panel" id="menuBtn" title="Settings (Esc)">⚙️</button>
+  </div>
+  <div id="buzz" class="panel"><span><b>Buzz</b><em style="font-style:normal">hydrate at fountains 💧</em></span><div class="track"><i></i></div><div id="stats">🍺 0 · shotguns 0</div></div>
+  <div id="banner"></div>
+  <div id="toast" class="panel"></div>
+  <div id="prompt" class="panel"></div>
+  <div id="shotgun" class="panel"><div class="lbl">SHOTGUN! Release in the gold</div><div class="meter"><div class="zone"></div><div class="needle"></div></div></div>
+  <canvas id="minimap" width="300" height="300"></canvas>
+  <div id="credit">© OpenStreetMap contributors · unofficial</div>
+  <div id="touch">
+    <div class="stick"><div class="knob"></div></div>
+    <div class="tbtns">
+      <button data-act="shotgun" class="needs" title="Hold to shotgun">🍺</button>
+      <button data-act="act" class="needs" title="Crack one / hydrate">🥤</button>
+      <button data-act="jump" title="Jump">⤒</button>
+    </div>
+  </div>
+</div>
+
+<div id="map"><div class="panel"><canvas></canvas><div class="hint">M or tap to close</div></div></div>
+
+<div id="settings" class="sheet panel">
+  <h2>Settings</h2>
+  <div class="row"><span>Quality</span><div class="seg" id="q"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
+  <div class="row"><span>Look sensitivity</span><input type="range" id="sens" min="0.3" max="2.5" step="0.05" value="1"></div>
+  <div class="row"><span>Invert look up/down</span><div class="seg" id="inv"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+  <div class="row"><span>Time of day</span><input type="range" id="hour" min="0" max="23.9" step="0.1" value="17"></div>
+  <div class="row"><span>Clock speed</span><div class="seg" id="tspeed"><button data-v="0">Paused</button><button data-v="1">Chill</button><button data-v="4">Fast</button></div></div>
+  <div class="row"><span>Controls</span><span style="text-align:right;font-size:13px">WASD move · Shift sprint · Space jump<br>E crack / hydrate · hold Q shotgun · M map · T time</span></div>
+  <button class="close" id="title2">Back to title</button>
+  <button class="close primary" id="closeSettings">Done</button>
+</div>
+
+<div id="custom" class="sheet panel">
+  <h2>Customize</h2>
+  <div class="row"><span>Skin</span><div class="swatches" data-k="skin"></div></div>
+  <div class="row"><span>Hair</span><div class="swatches" data-k="hair"></div></div>
+  <div class="row"><span>Shirt</span><div class="swatches" data-k="shirt"></div></div>
+  <div class="row"><span>Pants</span><div class="swatches" data-k="pants"></div></div>
+  <button class="close primary" id="closeCustom">Done</button>
+</div>
+
+<div id="fade"></div>
+
+<script>
+  // Errors show on the loading screen instead of a stuck bar.
+  window.__fail = function (msg) {
+    var s = document.getElementById('status'); if (!s) return;
+    s.className = 'err'; s.textContent = msg;
+  };
+  window.addEventListener('error', function (e) { window.__fail('Something went wrong: ' + (e.message || e)); });
+  window.addEventListener('unhandledrejection', function (e) { window.__fail('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason)); });
+  setTimeout(function () { var s = document.getElementById('status'); if (s && !s.className && !document.getElementById('curtain').classList.contains('done')) s.textContent = 'Still building the campus… phones take a little longer.'; }, 12000);
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

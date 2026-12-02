@@ -1,0 +1,81 @@
+# ECU Simulator — design
+
+An unofficial, walkable, 1:1 stylised model of East Carolina University's main campus in Greenville, NC, plus
+The Grid neighbourhood up to the Tar River. Built with the `campus-simulator` skill (`.claude/skills/`).
+
+## The user's answers (step 0)
+
+1. **Campus:** "Main campus"
+2. **Most important places (in order):** "wright building and fountain, the cupola, dowdy ficklen stadium, the grid"
+3. **Look and feel (verbatim):** "I want it to look and feel warm and happy, like a college party town."
+4. **What the player does:** "The player should be able to walk around the campus and explore the campus."
+5. **Tradition:** first answer declined (inhalant use). Replacement given: "drinking beer. That is a classic ECU
+   tradition."
+6. **Phones:** "Yes phones."
+7. **Host:** GitHub Pages from `mjseetoo/Campus` (public repo), optional custom domain. Name: **ECU Simulator**.
+   Submit to the world map at stanfordsimulator.com/world once live (user fills in their own name/handle).
+
+## Reading of the art direction
+
+"Warm and happy, college party town" →
+- **Light:** the day leans long and golden. The clock starts at late afternoon; golden hour and a warm,
+  lamp-and-string-light night get the widest keyframe spans. Shade is warm-violet-blue, never grey.
+- **Mood:** busy and festive: purple-and-gold banners on campus paths, tailgate tents and coolers around the
+  stadium and on the Mall, porch string lights and couches in The Grid.
+- **Palette (sRGB hex):**
+
+| Use | Hex |
+|---|---|
+| Campus brick (base / top) | `#a9503a` / `#c86b4d` |
+| Trim, columns, cornices | `#f4e8d0` |
+| Campus roof (warm slate) | `#5b4b4a` |
+| Grid house sidings | `#f2e3c6` `#e9c79a` `#cfe3d4` `#f2cdb6` `#dcd3ef` `#f7f0e0` |
+| House roofs | `#6d5046` `#51494f` `#7a5a3c` |
+| Lawn | `#86b04a` (shade keeps it green) |
+| Walks / plazas | `#e5d4b2` |
+| Asphalt | `#6f6762` |
+| Parking | `#8b827b` |
+| Tar River | `#5f8d80` |
+| Oak foliage / pine | `#5e9038` / `#3f6c3c` |
+| Accent (banners, shirts, coolers) | ECU purple `#592a8a`, gold `#fdc82f` |
+| Sky golden hour top / mid / horizon / toward sun | `#3e60aa` `#93b5df` `#ffd9a6` `#ffb36b` |
+| Night windows and string lights | `#ffc27a` |
+
+- **UI:** rounded type (system rounded stack), one cream text colour `#fff4e2` with hierarchy by opacity only,
+  one panel style: deep purple glass with a thin gold edge. Not Stanford Simulator's font, colours or layout.
+
+## Bounds and origin
+
+- Origin (0,0,0): the Mall, beside the Cupola. `LAT0 = 35.6074, LON0 = -77.3665`. +x east, +z south.
+- Map bbox (S, W, N, E): `35.5925, -77.3770, 35.6230, -77.3540` — main campus, Dowdy-Ficklen Stadium to the
+  south, The Grid to the north up to the Tar River.
+- Terrain: Greenville is flat (a few metres of relief across the map); version 1 is flat at y = 0, as the skill
+  allows. Add USGS 3DEP later if wanted.
+
+## Landmarks (most important first)
+
+| Landmark | OSM | Position (approx. local m) |
+|---|---|---|
+| Wright Auditorium + Wright Fountain | way 253124610, fountain node 2589916673 | (171, 44) / (121, 10) |
+| The Cupola | way 267463522 | (-55, -24) |
+| Dowdy-Ficklen Stadium | way 170965116 | (101, 1207) |
+| The Grid | not in OSM: neighbourhood north of E 5th St to the Tar River | north of campus |
+
+The Mall (way 364547020) is the spawn lawn.
+
+## Signature mechanic: tailgate cheers
+
+Purple-and-gold coolers sit at tailgates around the stadium, on the Mall and on Grid porches. Walk up and press
+E (or tap the button) to crack a cold one. A **Buzz** meter fills: the camera gets a gentle sway and the walk a
+little wobble. Fountains and water coolers bring it down ("hydrate"). Max it out and your friends walk you home
+to a porch in The Grid for a nap, and the meter resets. Light-hearted, never graphic; the title screen carries a
+small "21+ — drink responsibly" note.
+
+## Devices
+
+Desktop (mouse + keyboard) and phones (touch stick, drag to look, buttons), portrait FOV widened.
+
+## Credits
+
+© OpenStreetMap contributors (ODbL). Unofficial fan project; not affiliated with or endorsed by East Carolina
+University. No official seal or logos.
