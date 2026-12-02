@@ -143,14 +143,14 @@ export class Carts {
     player.camYaw -= input.look.x; player.camPitch = THREE.MathUtils.clamp(player.camPitch + input.look.y, -0.3, 1.2);
     if (Math.abs(input.look.x) > 1e-4) this.lookT = 1.5; this.lookT -= dt;
     const ax = input.axis(), thr = -ax.y, steer = ax.x;
-    const max = input.held('sprint') ? 13 : 10.5;
-    if (thr > 0.05) c.v += (c.v < 0 ? 9 : 4.2) * thr * dt;
+    const max = input.held('sprint') ? 24 : 17;          // ~38 mph / 54 mph boosted
+    if (thr > 0.05) c.v += (c.v < 0 ? 12 : c.v < 8 ? 9 : 6) * thr * dt;
     else if (thr < -0.05) c.v -= (c.v > 0 ? 9 : 2.5) * -thr * dt;
     else c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 1.6 * dt);
     c.v = THREE.MathUtils.clamp(c.v, -3.5, max);
     const b = buzz / 100;
     const wobble = b * b * 0.35 * Math.sin(player.t * 1.9);
-    c.h += (-steer * 1.5 * THREE.MathUtils.clamp(c.v / 4, -1, 1) + wobble * Math.min(1, Math.abs(c.v) / 3)) * dt;
+    c.h += (-steer * 1.6 * THREE.MathUtils.clamp(c.v / 4, -1, 1) * (1 - Math.min(0.4, Math.abs(c.v) / 50)) + wobble * Math.min(1, Math.abs(c.v) / 3)) * dt;
     const x0 = c.x, z0 = c.z;
     c.x += -Math.sin(c.h) * c.v * dt; c.z += -Math.cos(c.h) * c.v * dt;
     const p = { x: c.x, z: c.z }; this.col.resolve(p, 1.05);
@@ -169,8 +169,8 @@ export class Carts {
     player.ch.root.rotation.set(0, c.h + Math.PI, 0);
     player.ch.animate(dt, 0, 0, player.t, false);
     if (this.lookT <= 0) player.camYaw += angDiff(c.h, player.camYaw) * Math.min(1, dt * 2.2);
-    player.dist = 8 + Math.abs(c.v) * 0.12;
-    player.updateCamera(dt, camera, Math.abs(c.v) > 7, b);
+    player.dist = 8 + Math.abs(c.v) * 0.15;
+    player.updateCamera(dt, camera, Math.abs(c.v) > 12, b);
     this.audio.setEngine(Math.abs(c.v));
     this.ui.prompt(this.ui.touch ? '🥤 hop out · ⤒ horn' : '<b>E</b> hop out · <b>Space</b> horn');
     if (input.consume('act') && Math.abs(c.v) < 4) this.exit(player);

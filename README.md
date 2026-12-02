@@ -17,7 +17,7 @@ Built with the `campus-simulator` skill (`.claude/skills/campus-simulator`). Des
 What's in town:
 - **Tailgates and the Buzz meter:** coolers at the stadium lots, on the Mall and on Grid porches. The Wright Fountain
   and the water coolers bring Buzz down; max it out and your friends walk you home.
-- **Golf carts:** rent one at the kiosk outside the Student Center (W/S drive, A/D steer, Space horn, E hop out).
+- **Golf carts:** rent one at the kiosk outside the Student Center (W/S drive, A/D steer, hold Shift to boost, Space horn, E hop out; about 38 mph, 54 boosted).
 - **Game day:** Saturdays from 9 AM on the in-game clock (or the 🏈 button). The stands fill, tailgates and flags go
   up around Dowdy-Ficklen, a marching band plays, the crowd roars when you walk onto the field, and Pee Dee the
   Pirate (an original cartoon pirate) wanders outside the stands for high-fives.

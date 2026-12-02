@@ -35,8 +35,8 @@ export class Audio {
   setEngine(speed) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.engineG.gain.setTargetAtTime(speed < 0 ? 0 : 0.035 + Math.min(speed, 12) * 0.004, t, 0.1);
-    this.engine.frequency.setTargetAtTime(45 + Math.abs(speed) * 7, t, 0.1);
+    this.engineG.gain.setTargetAtTime(speed < 0 ? 0 : 0.035 + Math.min(speed, 24) * 0.0025, t, 0.1);
+    this.engine.frequency.setTargetAtTime(45 + Math.abs(speed) * 5, t, 0.1);
   }
   // ---- music scheduler (lookahead)
   schedule() {
