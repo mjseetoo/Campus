@@ -160,8 +160,10 @@ function fieldTexture() {
   // End zones (purple) with gold lettering.
   g.fillStyle = '#4b2378'; g.fillRect(ox, oy, 9.14 * s, FH); g.fillRect(ox + FW - 9.14 * s, oy, 9.14 * s, FH);
   g.fillStyle = PALETTE.gold; g.font = `bold ${Math.round(6 * s)}px "Arial Black", Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `bold ${Math.round(5.2 * s)}px "Arial Black", Impact, sans-serif`;
+  g.strokeStyle = '#2a1442'; g.lineWidth = 0.35 * s;
   for (const [x, rot] of [[ox + 4.57 * s, -Math.PI / 2], [ox + FW - 4.57 * s, Math.PI / 2]]) {
-    g.save(); g.translate(x, oy + FH / 2); g.rotate(rot); g.fillText('PIRATES', 0, 0); g.restore();
+    g.save(); g.translate(x, oy + FH / 2); g.rotate(rot); g.strokeText('EAST CAROLINA', 0, 0); g.fillText('EAST CAROLINA', 0, 0); g.restore();
   }
   g.strokeStyle = '#ffffff'; g.lineWidth = 0.15 * s;
   g.strokeRect(ox, oy, FW, FH);
@@ -189,9 +191,25 @@ export function buildStadium(world, collider) {
   const c0 = new THREE.Vector2(ob[0], ob[1]), c1 = new THREE.Vector2(ob[2], ob[3]), c2 = new THREE.Vector2(ob[4], ob[5]);
   const e0 = c1.clone().sub(c0), e1 = c2.clone().sub(c1);
   let lu = (e0.length() >= e1.length() ? e0 : e1).clone().normalize();
-  if (lu.y > 0) lu.negate();                         // lu points toward the north end (smaller z)
-  const su = new THREE.Vector2(-lu.y, lu.x);
-  const [cx, cz] = ringCentroid(r);
+  let [cx, cz] = ringCentroid(r);
+  // Prefer the mapped field (Bagwell Field, leisure=pitch): its centre and long axis set the bowl. The stadium
+  // outline is nearly square, so its own long axis is unreliable.
+  const pitch = world.areas.filter((a) => a.k === 'pitch').map((a) => ({ a, c: ringCentroid(a.ring) }))
+    .filter(({ c }) => Math.hypot(c[0] - cx, c[1] - cz) < 60).sort((p, q) => Math.hypot(p.c[0] - cx, p.c[1] - cz) - Math.hypot(q.c[0] - cx, q.c[1] - cz))[0];
+  if (pitch) {
+    [cx, cz] = pitch.c;
+    let sxx = 0, szz = 0, sxz = 0; const R0 = pitch.a.ring;
+    for (let i = 0; i < R0.length; i += 2) { const x = R0[i] - cx, z = R0[i + 1] - cz; sxx += x * x; szz += z * z; sxz += x * z; }
+    const t = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+    lu = new THREE.Vector2(Math.cos(t), Math.sin(t));
+  }
+  // lu points to the open end of the horseshoe: the Murphy Center end zone (photos), else north.
+  const murphy = world.buildings.find((b) => /Murphy Center/.test(b.name || ''));
+  if (murphy) { const [mx, mz] = ringCentroid(murphy.ring); if ((mx - cx) * lu.x + (mz - cz) * lu.y < 0) lu.negate(); }
+  else if (lu.y > 0) lu.negate();
+  let su = new THREE.Vector2(-lu.y, lu.x);
+  // The big upper deck (the -su side) is on the south sideline.
+  if (su.y < 0) { su.negate(); }
   const W = (a, b) => [cx + lu.x * a + su.x * b, cz + lu.y * a + su.y * b]; // a along field (north +), b across
   const group = new THREE.Group(); group.name = 'stadium';
   const ang = Math.atan2(lu.x, lu.y);                // rotation taking local +z to lu
@@ -223,19 +241,22 @@ export function buildStadium(world, collider) {
   for (const s of segs) if (!loop.length || Math.hypot(s[0] - loop[loop.length - 1][0], s[1] - loop[loop.length - 1][1]) > 0.3) loop.push(s);
   const toW = (lx, lz) => W(lz, lx);
   const pos = [], col = [];
-  const seat = new THREE.Color('#4e2b7c'), seatGold = new THREE.Color('#d9ab2a'), conc = new THREE.Color(CONCRETE), conc2 = new THREE.Color('#a59d93'), brick = new THREE.Color('#9f4c38');
+  const seat = new THREE.Color('#5a3a8a'), seatGold = new THREE.Color('#d9b33a'), alum = new THREE.Color('#b9bdc2'), conc = new THREE.Color('#c9c4bb'), conc2 = new THREE.Color('#a7a199'), brick = new THREE.Color('#8e4535');
   const quad = (a, b, c, d, cc) => { for (const p of [a, b, c, a, c, d]) { pos.push(...p); col.push(cc.r, cc.g, cc.b); } };
   const P3 = (lx, lz, y) => { const [x, z] = toW(lx, lz); return [x, y, z]; };
   for (let k = 0; k < loop.length - 1; k++) {
     const [ax, az, anx, anz] = loop[k], [bx, bz, bnx, bnz] = loop[k + 1];
     for (let i = 0; i < ROWS; i++) {
       const o0 = i * DEP, o1 = (i + 1) * DEP, h0 = FRONT + i * RISE, h1 = FRONT + (i + 1) * RISE;
-      const sec = Math.floor(k / 6) % 9 === 4 ? seatGold : seat;     // a gold block every so often
+      // Aluminium benches, with purple and gold seat blocks in some sections (2008 photo); aisles every ~13 m.
+      const blk = Math.floor(k / 4.5), aisle = k % 5 === 0;
+      const sec = aisle ? conc : (blk % 7 === 2 && i < 12) ? seatGold : (blk % 7 === 3 && i < 12) ? seat : alum;
       quad(P3(ax + anx * o0, az + anz * o0, h0), P3(bx + bnx * o0, bz + bnz * o0, h0), P3(bx + bnx * o1, bz + bnz * o1, h0), P3(ax + anx * o1, az + anz * o1, h0), i % 2 ? sec : conc);
       quad(P3(ax + anx * o1, az + anz * o1, h0), P3(bx + bnx * o1, bz + bnz * o1, h0), P3(bx + bnx * o1, bz + bnz * o1, h1), P3(ax + anx * o1, az + anz * o1, h1), conc2);
     }
     const oN = ROWS * DEP, hN = FRONT + ROWS * RISE;
-    quad(P3(ax, az, 0), P3(bx, bz, 0), P3(bx, bz, FRONT), P3(ax, az, FRONT), new THREE.Color('#6d4a96'));   // padded front wall
+    quad(P3(ax, az, 0), P3(bx, bz, 0), P3(bx, bz, FRONT), P3(ax, az, FRONT), brick);   // brick field wall
+    quad(P3(ax, az, FRONT), P3(bx, bz, FRONT), P3(bx, bz, FRONT + 0.9), P3(ax, az, FRONT + 0.9), new THREE.Color('#efeee9'));   // white rail
     quad(P3(ax + anx * oN, az + anz * oN, hN), P3(bx + bnx * oN, bz + bnz * oN, hN), P3(bx + bnx * oN, bz + bnz * oN, 0), P3(ax + anx * oN, az + anz * oN, 0), brick);  // back wall
     quad(P3(ax + anx * oN, az + anz * oN, hN), P3(bx + bnx * oN, bz + bnz * oN, hN), P3(bx + bnx * (oN + 0.6), bz + bnz * (oN + 0.6), hN), P3(ax + anx * (oN + 0.6), az + anz * (oN + 0.6), hN), conc);
   }
@@ -261,26 +282,79 @@ export function buildStadium(world, collider) {
     g.applyMatrix4(m);
     return colored(g, hex);
   };
-  const pbx = -HX - oN + 7;
-  parts.push(box(pbx - 2, -5, hN, 14, 3.2, 92, CONCRETE));
-  parts.push(box(pbx - 2.2, -5, hN + 3.2, 13.4, 5.2, 90, '#2a2f3a'));      // glass band
-  parts.push(box(pbx - 2, -5, hN + 8.4, 14.6, 1.2, 93, '#efe8de'));
-  parts.push(box(pbx - 2, -5, hN + 9.6, 13, 0.6, 90, PALETTE.purple));
-  for (let i = 0; i < 6; i++) parts.push(box(pbx - 6, -48 + i * 17.5, 0, 2.2, hN, 2.2, '#a59d93'));
-  // Scoreboard at the open north end, facing the field.
-  parts.push(box(0, HZ + 12, 0, 1.2, 14, 1.2, '#3d3d45')); parts.push(box(-12, HZ + 12, 0, 1.2, 14, 1.2, '#3d3d45')); parts.push(box(12, HZ + 12, 0, 1.2, 14, 1.2, '#3d3d45'));
-  parts.push(box(0, HZ + 12, 12, 34, 11, 1.6, '#2b2440'));
-  parts.push(box(0, HZ + 12, 23, 34, 1.4, 1.8, PALETTE.purple));
-  // Light towers at the four corners.
-  const towers = [[HX + oN + 4, -HZ + 10], [-HX - oN - 4, -HZ + 10], [HX + oN + 4, HZ - 14], [-HX - oN - 18, HZ - 14]];
-  for (const [lx, lz] of towers) parts.push(box(lx, lz, 0, 1.0, 42, 1.0, '#8a8a90'));
+  // West sideline: the big upper deck (2011 exterior photo): a second tier over the back of the lower bowl,
+  // a suite level with a glass band, a slanted roof canopy with a gold pipe along its edge, a concrete frame
+  // and brick stair towers outside.
+  const UROWS = 16, UDEP = 1.45, URISE = 0.82, ub = oN - 4, uh = hN + 7.5;
+  const upos = [], ucol = [];
+  const uquad = (a, b, c, d, cc) => { for (const p of [a, b, c, a, c, d]) { upos.push(...p); ucol.push(cc.r, cc.g, cc.b); } };
+  const west = loop.filter(([, , nx]) => nx < -0.95);
+  const zs = west.map((q) => q[1]), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  for (let i = 0; i < UROWS; i++) {
+    const x0 = -HX - ub - i * UDEP, x1 = x0 - UDEP, y0 = uh + i * URISE, y1 = y0 + URISE;
+    const sec = i < 4 ? seat : alum;
+    uquad(P3(x0, z0, y0), P3(x0, z1, y0), P3(x1, z1, y0), P3(x1, z0, y0), i % 2 ? sec : conc);
+    uquad(P3(x1, z0, y0), P3(x1, z1, y0), P3(x1, z1, y1), P3(x1, z0, y1), conc2);
+  }
+  const uxBack = -HX - ub - UROWS * UDEP, uTop = uh + UROWS * URISE;
+  uquad(P3(-HX - ub, z0, uh - 2.2), P3(-HX - ub, z1, uh - 2.2), P3(-HX - ub, z1, uh), P3(-HX - ub, z0, uh), new THREE.Color('#efeee9'));   // fascia
+  uquad(P3(-HX - ub, z0, uh - 2.2), P3(-HX - ub, z1, uh - 2.2), P3(-HX - ub - 3, z1, uh - 2.2), P3(-HX - ub - 3, z0, uh - 2.2), conc2);    // soffit
+  for (const zz of [z0, z1]) for (let i = 0; i < UROWS; i++) {   // end walls of the upper tier
+    const x0 = -HX - ub - i * UDEP, x1 = x0 - UDEP;
+    uquad(P3(x0, zz, uh - 2.2), P3(x1, zz, uh - 2.2), P3(x1, zz, uh + (i + 1) * URISE), P3(x0, zz, uh + (i + 1) * URISE), conc);
+  }
+  const deck = new THREE.BufferGeometry();
+  deck.setAttribute('position', new THREE.Float32BufferAttribute(upos, 3));
+  deck.setAttribute('color', new THREE.Float32BufferAttribute(ucol, 3));
+  deck.computeVertexNormals();
+  parts.push(deck);
+  const zc = (z0 + z1) / 2, zl = z1 - z0;
+  parts.push(box(uxBack - 3, zc, uTop - 1, 6, 4.2, zl, '#d8d4cc'));            // suite level
+  parts.push(box(uxBack - 0.2, zc, uTop, 0.6, 3.2, zl - 2, '#33404e'));       // suite glass
+  // Roof canopy, sloping down toward the field over the upper rows.
+  const roof = new THREE.BoxGeometry(UROWS * UDEP + 12, 0.7, zl + 4);
+  roof.rotateZ(-0.16); roof.translate(-HX - ub - UROWS * UDEP / 2 - 3, uTop + 7.5, zc);
+  roof.applyMatrix4(new THREE.Matrix4().set(su.x, 0, lu.x, cx, 0, 1, 0, 0, su.y, 0, lu.y, cz, 0, 0, 0, 1));
+  parts.push(colored(roof, '#d9d6cf'));
+  const pipe = new THREE.CylinderGeometry(0.35, 0.35, zl + 2, 10); pipe.rotateX(Math.PI / 2);
+  pipe.translate(-HX - ub + 2.6, uTop + 6.6, zc);
+  pipe.applyMatrix4(new THREE.Matrix4().set(su.x, 0, lu.x, cx, 0, 1, 0, 0, su.y, 0, lu.y, cz, 0, 0, 0, 1));
+  parts.push(colored(pipe, PALETTE.gold));
+  // Concrete frame and brick stair towers on the outside.
+  const frameX = uxBack - 6.5;
+  for (let zz = z0 + 4; zz <= z1 - 3; zz += 12) parts.push(box(frameX, zz, 0, 1.4, uTop + 8.5, 1.4, '#bdb8af'));
+  for (const zz of [z0 + 14, zc, z1 - 14]) {
+    parts.push(box(frameX - 4, zz, 0, 8, uTop - 2, 8, '#7e3f31'));
+    for (let y = 4; y < uTop - 3; y += 4.5) parts.push(box(frameX - 4, zz, y, 8.08, 0.35, 8.08, '#d9cdb5'));   // cream bands
+  }
+  // East sideline: the older press box on top of the stands (2008 photo): white, two glass bands, a roof deck.
+  const pex = HX + oN - 5;
+  parts.push(box(pex, 0, hN, 10, 1.8, 46, '#f1efe9'));
+  parts.push(box(pex - 0.2, 0, hN + 1.8, 9.4, 2.4, 45, '#3b4a58'));
+  parts.push(box(pex, 0, hN + 4.2, 10, 1.2, 46, '#f1efe9'));
+  parts.push(box(pex - 0.2, 0, hN + 5.4, 9.4, 2.0, 44, '#3b4a58'));
+  parts.push(box(pex, 0, hN + 7.4, 10.4, 0.6, 46.5, '#f1efe9'));
+  parts.push(box(pex + 1.5, 0, hN + 8.0, 6, 2.4, 20, '#e6e3dc'));
+  for (let i = -2; i <= 2; i++) parts.push(box(pex + 2, i * 10, 0, 1.6, hN, 1.6, '#a7a199'));
+  // Video board at the closed (south) end, raised on two legs behind the stands (2009/2011 photos).
+  const vz = -HZ - oN - 6;
+  for (const lx of [-9, 9]) parts.push(box(lx, vz, 0, 2.2, 26, 2.2, '#3d3d45'));
+  parts.push(box(0, vz, 25, 34, 15, 2.2, '#24242b'));
+  parts.push(box(0, vz, 40, 34, 2.4, 2.4, PALETTE.purple));
+  // Lattice light towers at the corners.
+  const towers = [[HX + oN + 5, -HZ + 12], [-HX - oN - 5, -HZ + 12], [HX + oN + 5, HZ - 16], [-HX - oN - 14, HZ - 16]];
+  for (const [lx, lz] of towers) {
+    for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [1.1, 1.1], [-1.1, 1.1]]) parts.push(box(lx + dx, lz + dz, 0, 0.3, 44, 0.3, '#9a9ca2'));
+    for (let y = 2; y < 44; y += 3.2) { parts.push(box(lx, lz - 1.1, y, 2.4, 0.18, 0.18, '#9a9ca2')); parts.push(box(lx, lz + 1.1, y, 2.4, 0.18, 0.18, '#9a9ca2')); parts.push(box(lx - 1.1, lz, y, 0.18, 0.18, 2.4, '#9a9ca2')); parts.push(box(lx + 1.1, lz, y, 0.18, 0.18, 2.4, '#9a9ca2')); }
+    parts.push(box(lx, lz, 44, 10, 0.4, 2.2, '#8a8c92'));
+  }
   const geo = mergeGeometries(parts.map((g) => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); return g; }));
   const mesh = new THREE.Mesh(geo, litMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
   // Emissive parts: light banks and the scoreboard screen glow at night.
   const em = [];
   for (const [lx, lz] of towers) em.push(box(lx, lz, 42, 9, 4, 1.2, '#fff2cf'));
-  em.push(box(0, HZ + 11.1, 13, 31, 8.5, 0.3, '#ffd88a'));
+  em.push(box(0, vz + 1.2, 26.2, 31, 12.4, 0.3, '#ffd88a'));
   const emesh = new THREE.Mesh(mergeGeometries(em.map((g) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); return g; })), litMaterial({ vertexColors: true, emissiveNight: true }));
   group.add(emesh);
 
@@ -290,8 +364,9 @@ export function buildStadium(world, collider) {
   collider.addRing(front, false); collider.addRing(back, false);
   for (const end of [loop[0], loop[loop.length - 1]]) { const [ex, ez, enx, enz] = end; collider.addRing([...toW(ex, ez), ...toW(ex + enx * oN, ez + enz * oN)], false); }
   for (const [lx, lz] of towers) { const [x, z] = toW(lx, lz); collider.addCircle(x, z, 0.9); }
-  for (const lx of [-12, 0, 12]) { const [x, z] = toW(lx, HZ + 12); collider.addCircle(x, z, 0.9); }
-  for (let i = 0; i < 6; i++) { const [x, z] = toW(pbx - 6, -48 + i * 17.5); collider.addCircle(x, z, 1.4); }
+  for (const lx of [-9, 9]) { const [x, z] = toW(lx, vz); collider.addCircle(x, z, 1.5); }
+  for (let zz = z0 + 4; zz <= z1 - 3; zz += 12) { const [x, z] = toW(frameX, zz); collider.addCircle(x, z, 1.0); }
+  for (const zz of [z0 + 14, zc, z1 - 14]) { const [x, z] = toW(frameX - 4, zz); collider.addCircle(x, z, 5.5); }
 
   // Footprint of the bowl (for skipping OSM buildings that overlap it).
   const foot = [];
@@ -304,7 +379,7 @@ export function stadiumSkipIds(world, stadium) {
   if (!stadium) return ids;
   for (const b of world.buildings) {
     const [x, z] = ringCentroid(b.ring);
-    if (pointInRing(x, z, stadium.foot)) ids.add(b.id);
+    if (pointInRing(x, z, stadium.foot) && !/Murphy|Ward Sports/.test(b.name || '')) ids.add(b.id);
   }
   return ids;
 }

@@ -8,7 +8,7 @@ import { colored, PALETTE, ringCentroid, obbOf } from './world.js';
 import { nearestRoad, clean } from './tailgate.js';
 
 // Facade kinds understood by the facade shader.
-export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12 };
+export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12, white: 16, yellow: 8, gallery: 18, blank: 19 };
 
 const C = {
   historic: { wall: '#b04e36', trim: '#efe3c8', roof: '#b35a3c', roofType: 'tile' },
@@ -18,6 +18,10 @@ const C = {
   panel: { wall: '#cdb894', trim: '#f4f0e8', roof: '#8c8680' },
   hill: { wall: '#b05a40', trim: '#efe6d6', roof: '#6f747a', roofType: 'metal' },
   tower: { wall: '#d6ccb6', trim: '#eee8db', roof: '#8c8680' },
+  white: { wall: '#ecebe6', trim: '#f7f6f2', roof: '#c9c7c2' },          // Murphy Center (2011 photo)
+  yellow: { wall: '#cbb07a', trim: '#e2dccf', roof: '#8c837c' },          // Speight: yellow brick (ECU building history)
+  gallery: { wall: '#a24f3a', trim: '#cfc8ba', roof: '#8c837c' },         // Brewster: exits onto exterior walkways on every floor
+  blank: { wall: '#9c4b38', trim: '#d8d1c1', roof: '#8c837c' },           // 1970s arts buildings: big brick walls, few windows
 };
 
 // [name pattern, style, overrides]
@@ -25,7 +29,11 @@ const TABLE = [
   [/^Campus Towers$/, 'tower', { h: 24, anyCls: true }],
   [/^Student Center$/, 'panel', { h: 15, special: 'studentCenter' }],
   [/Joyner Library/, 'striped', { h: 21, special: 'joyner' }],
-  [/Joyner East/, 'striped', { h: 15 }],
+  [/Joyner East/, 'striped', { h: 9.5 }],             // two-story (ECU building history)
+  [/Murphy Center|Ward Sports Medicine/, 'white', {}],
+  [/^Speight/, 'yellow', { h: 12 }],                    // three stories
+  [/^Brewster/, 'gallery', {}],
+  [/Jenkins Fine Arts|Messick/, 'blank', {}],
   [/Todd Dining Hall/, 'curtain', { h: 11, special: 'dining' }],
   [/West End Dining Hall/, 'curtain', { h: 10, special: 'dining' }],
   [/^(Jarvis|Fleming|Cotten|Ragsdale|Graham|Spilman|Whichard|Wright Annex|Mamie Jenkins|Old Cafeteria|Erwin|Austin|Redditt|Bloxton)/, 'historic', {}],
@@ -33,7 +41,7 @@ const TABLE = [
   [/Life Sciences|Science and Technology|Eakin|Ballard/, 'curtain', {}],
   [/College Hill Suites|Legacy Residence|Tyler Residence/, 'hill', {}],
   [/^(Clement|Greene) Residence/, 'tower', {}],
-  [/Howell|Brewster|^Rawl Building|^Bate|Flanagan|Speight|Christianbury|Minges|Jenkins Fine Arts|Messick|Rivers|Fletcher Music|Mendenhall|Croatan|Student Health|Building 43|Murphy|Ward Sports|Garrett|Fletcher Residence|White Residence|Umstead|Slay|Jones Residence|Scott Residence|Parking|Police|Career/, 'mid', {}],
+  [/Howell|^Rawl Building|^Bate|Flanagan|Christianbury|Minges|Jenkins Fine Arts|Messick|Rivers|Fletcher Music|Mendenhall|Croatan|Student Health|Building 43|Murphy|Ward Sports|Garrett|Fletcher Residence|White Residence|Umstead|Slay|Jones Residence|Scott Residence|Parking|Police|Career/, 'mid', {}],
 ];
 
 export function styleFor(b) {
@@ -235,44 +243,77 @@ function joyner(world, b, s, collider) {
 }
 
 
-// The colonnade: an arcade of white columns along the brick walk that runs from Sonic Plaza between Joyner
-// Library and Joyner East up to the Mall, with a big arch at each end. Placed from the OSM gap between the two
-// buildings and the user's description; no reference photo was available, so proportions are estimated.
+// The colonnade: two rows of fluted cast-stone columns carrying a flat stone entablature carved "JOYNER LIBRARY",
+// along the brick walk from Sonic Plaza between Joyner Library and Joyner East up to the Mall. From the Commons
+// photo "ECU Joyner Library (3695029056)": fluted, slightly tapered columns, a plain cap, and a deep stone beam
+// with incised Roman capitals and recessed down-lights. Run and spacing from OSM and the user's description.
 function colonnade(collider) {
   const A = new THREE.Vector2(-128.5, 74.5), Bp = new THREE.Vector2(-107.5, 33.5);
   const d = Bp.clone().sub(A), L = d.length(); d.normalize();
-  const n = new THREE.Vector2(-d.y, d.x), half = 6.0, colH = 5.2, R = 0.3;
-  const WHITE = '#f2ede1', STONE = '#e2dac9';
+  const n = new THREE.Vector2(-d.y, d.x), half = 5.0, colH = 6.2, R = 0.42;
+  const STONE = '#cfc6b4', STONE_D = '#bdb3a0', SOFFIT = '#d8b9a6';
   const P = [];
-  const place = (geo, s, o, y, rot = 0) => { geo.rotateY(Math.atan2(d.x, d.y) + rot); geo.translate(A.x + d.x * s + n.x * o, y, A.y + d.y * s + n.y * o); P.push(colored(geo, geo.userData.c || WHITE)); return geo; };
-  const N = Math.max(4, Math.round(L / 4.2)), step = L / N;
+  const rot = Math.atan2(d.x, d.y);
+  const place = (geo, s, o, y, hex = STONE) => { geo.rotateY(rot); geo.translate(A.x + d.x * s + n.x * o, y, A.y + d.y * s + n.y * o); P.push(colored(geo, hex)); };
+  const N = Math.max(4, Math.round(L / 4.6)), step = L / N;
+  // Fluted column: 16 flutes as a scalloped lathe, tapering toward the top.
+  const flute = [];
+  for (let i = 0; i <= 32; i++) { const a = i / 32 * Math.PI * 2; flute.push(a); }
+  const fluted = () => {
+    const g = new THREE.CylinderGeometry(R * 0.9, R, colH, 32, 1);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), r = Math.hypot(x, z); if (r > 0.01) { const k = 1 - 0.06 * Math.pow(Math.abs(Math.sin(a * 8)), 0.6); p.setX(i, x * k); p.setZ(i, z * k); } }
+    g.computeVertexNormals(); return g;
+  };
   for (const side of [-1, 1]) {
     for (let i = 0; i <= N; i++) {
       const s = i * step, o = side * half;
-      place(new THREE.CylinderGeometry(R * 0.85, R, colH, 12), s, o, colH / 2);
-      const base = new THREE.BoxGeometry(0.9, 0.35, 0.9); base.userData.c = STONE; place(base, s, o, 0.18);
-      const cap = new THREE.BoxGeometry(0.85, 0.3, 0.85); cap.userData.c = STONE; place(cap, s, o, colH + 0.15);
-      collider.addCircle(A.x + d.x * s + n.x * o, A.y + d.y * s + n.y * o, 0.5);
-      if (i < N) {
-        // Round arch to the next column, in the plane of the row.
-        const arch = new THREE.TorusGeometry(step / 2 - 0.2, 0.22, 5, 12, Math.PI); arch.rotateY(Math.PI / 2);
-        place(arch, s + step / 2, o, colH + 0.3);
-        const span = new THREE.BoxGeometry(0.5, 0.9, step); place(span, s + step / 2, o, colH + 0.3 + step / 2 - 0.2 + 0.25);
-      }
+      place(fluted().translate(0, colH / 2 + 0.3, 0), s, o, 0);
+      place(new THREE.CylinderGeometry(R * 1.35, R * 1.45, 0.3, 24).translate(0, 0.15, 0), s, o, 0, STONE_D);   // base
+      place(new THREE.CylinderGeometry(R * 1.05, R * 0.9, 0.35, 24).translate(0, colH + 0.45, 0), s, o, 0, STONE_D); // cap
+      collider.addCircle(A.x + d.x * s + n.x * o, A.y + d.y * s + n.y * o, 0.55);
     }
-    const ent = new THREE.BoxGeometry(0.8, 0.6, L + 1.2); ent.userData.c = STONE; place(ent, L / 2, side * half, colH + step / 2 + 0.95);
+    // Entablature: architrave, frieze (lettering), cornice; soffit with down-lights underneath.
+    place(new THREE.BoxGeometry(1.2, 0.55, L + 1.4), L / 2, side * half, colH + 0.9);
+    place(new THREE.BoxGeometry(1.0, 1.1, L + 1.2), L / 2, side * half, colH + 1.7, STONE);
+    place(new THREE.BoxGeometry(1.5, 0.35, L + 1.8), L / 2, side * half, colH + 2.4, STONE_D);
+    place(new THREE.BoxGeometry(1.15, 0.05, L + 1.3), L / 2, side * half, colH + 0.6, SOFFIT);
   }
-  // Cross beams tie the two arcades together overhead.
-  for (let i = 0; i <= N; i += 2) place(new THREE.BoxGeometry(2 * half + 0.6, 0.35, 0.35), i * step, 0, colH + step / 2 + 0.7);
-  // Big arches spanning the walk at both ends.
-  for (const s of [0, L]) {
-    const arch = new THREE.TorusGeometry(half, 0.4, 6, 20, Math.PI); arch.scale(1, 0.55, 1);
-    place(arch, s, 0, colH + 0.3, Math.PI / 2);
-    const lintel = new THREE.BoxGeometry(2 * half + 1.2, 0.7, 0.9); lintel.userData.c = STONE; place(lintel, s, 0, colH + half * 0.55 + 0.75);
-  }
+  // Cross beams at each end tie the two rows together.
+  for (const s of [0, L]) place(new THREE.BoxGeometry(2 * half + 1.2, 1.1, 1.0), s, 0, colH + 1.7);
   const mesh = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
   mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'colonnade';
-  return mesh;
+  const g = new THREE.Group(); g.add(mesh);
+  // Brick paving in running bond under the colonnade, continuous with Sonic Plaza.
+  const bc = document.createElement('canvas'); bc.width = 256; bc.height = 256; const b2 = bc.getContext('2d');
+  b2.fillStyle = '#8a7f72'; b2.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 16; y++) for (let x = -1; x < 9; x++) {
+    const h = ((x * 73 + y * 151) % 17) / 17;
+    b2.fillStyle = `rgb(${130 + h * 30 | 0},${48 + h * 14 | 0},${34 + h * 8 | 0})`;
+    b2.fillRect(x * 32 + (y % 2) * 16 + 1, y * 16 + 1, 30, 14);
+  }
+  const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace; btex.wrapS = btex.wrapT = THREE.RepeatWrapping; btex.anisotropy = 4;
+  const PW = 2 * half + 3, PL = L + 8;
+  const pg = new THREE.PlaneGeometry(PW, PL).rotateX(-Math.PI / 2);
+  const puv = pg.attributes.uv; for (let i = 0; i < puv.count; i++) puv.setXY(i, puv.getX(i) * PW / 2.5, puv.getY(i) * PL / 2.5);
+  pg.rotateY(rot); pg.translate(A.x + d.x * L / 2, 0.08, A.y + d.y * L / 2);
+  const pave = new THREE.Mesh(pg, litMaterial({ map: btex })); pave.receiveShadow = true; pave.renderOrder = -3;
+  g.add(pave);
+  // Carved lettering on the outer face of each frieze.
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 128; const c = cv.getContext('2d');
+  c.fillStyle = STONE; c.fillRect(0, 0, 2048, 128);
+  c.font = '400 96px "Trajan Pro", "Times New Roman", Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#8f8676'; c.fillText('J O Y N E R    L I B R A R Y', 1024 + 2, 68);
+  c.fillStyle = '#5c5447'; c.fillText('J O Y N E R    L I B R A R Y', 1024, 66);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const lmat = litMaterial({ map: tex });
+  for (const side of [-1, 1]) {
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(L * 0.8, 30), 0.95), lmat);
+    pl.position.set(A.x + d.x * L / 2 + n.x * (side * (half + 0.52)), colH + 1.7, A.y + d.y * L / 2 + n.y * (side * (half + 0.52)));
+    pl.rotation.y = Math.atan2(n.x * side, n.y * side);
+    g.add(pl);
+  }
+  return g;
 }
 
 // Dining halls: a glass front under a white canopy edge, with the hall's name in big letters.

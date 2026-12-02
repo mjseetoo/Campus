@@ -60,7 +60,7 @@ export function paintGround(world, quality, opts = {}) {
     g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
   const fills = { campus: PALETTE.lawn, grass: '#8ab54d', wood: PALETTE.wood, sand: PALETTE.sand, parking: PALETTE.parking,
-    pitch: PALETTE.pitch, track: PALETTE.track, stadium: '#9c948a', water: PALETTE.water };
+    pitch: PALETTE.pitch, track: PALETTE.track, stadium: '#86b04a', water: PALETTE.water };
   const soft = ['campus', 'grass', 'wood'];
   const fillArea = (a) => {
     g.beginPath(); path(a.ring); for (const h of a.holes) path(h);
@@ -169,6 +169,9 @@ const FACADE = {
   13: [3.2, 2.8, 0.9, 1.5],  // Craftsman bungalow: lap siding, 3-over-1 windows
   14: [3.1, 2.9, 0.85, 1.55], // Colonial Revival: clapboard, 6-over-6 with shutters
   15: [3.0, 2.6, 0.8, 1.4],  // Tudor Revival / brick bungalow: brick, casements
+  16: [4.4, 1.5, 1.4, 3.0],  // white panels with full-height glass (Murphy Center)
+  18: [3.6, 3.0, 1.6, 2.2],  // Brewster: exterior walkway on every floor
+  19: [3.8, 9.0, 0.7, 2.6],  // 1970s arts: brick with sparse slit windows
   6: [4.0, 3.4, 1.0, 1.9],   // historic: 6-over-6 sash windows with stone sills and lintels
   7: [3.6, 6.0, 0.9, 2.6],   // striped brick (Joyner): narrow slots
   8: [3.6, 1.6, 1.0, 1.4],   // mid-century: ribbon windows between concrete floor bands
@@ -629,9 +632,14 @@ export function facadeMaterial() {
               if (fr) alb = vec3(0.92, 0.91, 0.88);
               if (win) { glass = true; gy = (fy - y0) / wh;
                 if (abs(fx) < 0.035 || abs(fy - (y0 + wh * 0.5)) < 0.04 || abs(abs(fx) - ww * 0.25) < 0.02 || abs(fy - (y0 + wh * 0.25)) < 0.02 || abs(fy - (y0 + wh * 0.75)) < 0.02) { glass = false; alb = vec3(0.92, 0.91, 0.88); } }
-            } else if (kind < 7.5) {     // striped brick with cream bands, narrow slot windows
-              if (fract(y / 1.8) < 0.2) alb = vTrim;
-              if (abs(fx) < ww * 0.5 && fy > 0.6 && fy < 0.6 + wh && inBody && mod(cell, 3.0) < 1.5) { glass = true; gy = (fy - 0.6) / wh; }
+            } else if (kind < 7.5) {     // Joyner: red brick with a deep cream band at every floor and a thin one between,
+              // a cream stone base, windows in pairs between brick piers (Commons clock-tower photos)
+              float fy2 = fract(y / fh) * fh;
+              if (y < 1.2) alb = vTrim * 0.95;
+              else if (fy2 < 0.55 || abs(fy2 - fh * 0.55) < 0.12) alb = vTrim;
+              float bay = fract(vWall.x / 7.2) * 7.2;
+              bool pair = (bay > 1.3 && bay < 2.6) || (bay > 3.0 && bay < 4.3);
+              if (pair && fy2 > 0.95 && fy2 < 0.95 + wh && y > 1.2 && y < top - 0.8) { glass = true; gy = (fy2 - 0.95) / wh; }
             } else if (kind < 8.5) {     // mid-century: concrete floor bands, ribbon windows
               if (fy < 0.55 || top - y < 0.8) alb = vTrim;
               else if (fy > 1.0 && fy < 1.0 + wh && inBody) { if (fract(vWall.x / sp) > 0.07) { glass = true; gy = (fy - 1.0) / wh; } else alb = vTrim * 0.92; }
@@ -656,6 +664,21 @@ export function facadeMaterial() {
               bool fr = abs(fx) < ww * 0.5 + 0.08 && fy > 0.82 && fy < 0.98 + wh && inBody;
               if (fr) alb = vec3(0.92);
               if (abs(fx) < ww * 0.5 && fy > 0.9 && fy < 0.9 + wh && inBody) { glass = true; gy = (fy - 0.9) / wh; }
+            } else if (kind > 18.5) {     // 1970s arts buildings: blank brick, a concrete fascia, sparse tall slits
+              if (top - y < 1.4) alb = vTrim;
+              else if (y < 0.6) alb = vTrim * 0.85;
+              float sl = fract(vWall.x / 9.0) * 9.0;
+              if (sl > 4.2 && sl < 4.9 && y > 1.0 && y < top - 2.0) { glass = true; gy = y / top; }
+            } else if (kind > 17.5) {     // Brewster: a concrete walkway slab and rail at every floor, recessed doors and windows
+              float fy2 = fract(y / fh) * fh;
+              if (fy2 < 0.35) alb = vTrim;                                          // slab edge
+              else if (fy2 > 0.35 && fy2 < 1.25) alb = mix(vTrim * 0.9, vec3(0.2), step(0.5, fract(vWall.x / 0.18)) * 0.25);  // rail
+              else if (abs(fx) < ww * 0.5 && fy2 > 1.25 && fy2 < 1.25 + wh && inBody) { glass = true; gy = (fy2 - 1.25) / wh; }
+              else alb *= 0.8;                                                      // in the shade of the walkway above
+            } else if (kind > 15.5) {     // white panels, full-height glass bands
+              if (fract(vWall.x / 3.0) < 0.012 || fract(y / 1.1) < 0.02) alb *= 0.93;
+              float bnd = fract(vWall.x / 24.0);
+              if (bnd > 0.25 && bnd < 0.85 && y > 0.4 && y < top - 1.2) { if (fract(vWall.x / 1.5) < 0.04 || fract(y / 1.4) < 0.04) alb = vec3(0.75); else { glass = true; gy = fract(y / fh); } }
             } else if (kind > 12.5) {     // houses
               float y0 = 0.9;
               bool win = abs(fx) < ww * 0.5 && fy > y0 && fy < y0 + wh && inBody;
@@ -690,7 +713,7 @@ export function facadeMaterial() {
             }
             if (glass) {
               float h = ihash(vec2(cell * 1.37 + floor(vWall.z * 7.0), fl * 3.1 + 0.5));
-              bool big = kind > 8.5 && kind < 10.5;
+              bool big = (kind > 8.5 && kind < 10.5) || (kind > 15.5 && kind < 16.5);
               alb = mix(vec3(0.07, 0.085, 0.10), vec3(0.17, 0.19, 0.22), gy);
               if (big) alb = mix(alb, uSkyMid * 0.55 + 0.03, 0.35 * (1.0 - uNight));
               emit = vec3(1.0, 0.62, 0.28) * step(big ? 0.25 : 0.42, h) * uNight * (0.6 + 0.5 * h);
