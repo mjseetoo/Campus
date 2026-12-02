@@ -91,6 +91,7 @@ async function main() {
   const collider = new Collider(world.bounds);
   const stadium = buildStadium(world, collider);
   const skip = stadiumSkipIds(world, stadium);
+  skip.add(253127039);   // Joyner clock tower: hand-built in styles.js
   // Facade modes: 1 party house, 2 late-night party house, 3 storefront.
   const shops = selectStorefronts(world), lateHouses = pickLateParties(world);
   const extra = new Map();
@@ -100,7 +101,7 @@ async function main() {
   const styles = campusStyles(world);
   const buildings = buildBuildings(world, skip, extra, styles);
   scene.add(buildings);
-  for (const b of world.buildings) if (!skip.has(b.id)) collider.addRing(b.ring);
+  for (const b of world.buildings) if (!skip.has(b.id)) { collider.addRing(b.ring); for (const h of b.holes) collider.addRing(h); }
   if (stadium) scene.add(stadium.group);
   scene.add(buildSigns(world, styles, collider));
   const specials = buildSpecials(world, styles, collider); scene.add(specials);

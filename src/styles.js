@@ -49,9 +49,9 @@ export function campusStyles(world) {
 }
 
 // The wall of a footprint that faces its nearest street or path (for entrances, signs and canopies).
-export function frontEdge(world, b, test = () => true) {
+export function frontEdge(world, b, test = () => true, target = null) {
   const [cx, cz] = ringCentroid(b.ring);
-  const rd = nearestRoad(world, cx, cz, test);
+  const rd = target ? { px: target[0], pz: target[1] } : nearestRoad(world, cx, cz, test);
   const r = b.ring, n = r.length / 2;
   let best = null;
   for (let i = 0; i < n; i++) {
@@ -60,7 +60,8 @@ export function frontEdge(world, b, test = () => true) {
     const mx = (ax + bx) / 2, mz = (az + bz) / 2;
     let nx = (bz - az) / L, nz = -(bx - ax) / L;
     if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
-    const d = rd ? Math.hypot(mx - rd.px, mz - rd.pz) - L * 0.15 : -L;
+    const facing = rd ? (rd.px - mx) * nx + (rd.pz - mz) * nz : 1;
+    const d = rd ? Math.hypot(mx - rd.px, mz - rd.pz) - L * 0.15 + (target && facing < 0 ? 1e4 : 0) : -L;
     if (!best || d < best.d) best = { d, ax, az, bx, bz, mx, mz, nx, nz, L, tx: -nz, tz: nx };
   }
   return best;
@@ -134,9 +135,12 @@ function lettering(text, e, y, width, height, opts = {}) {
 
 // Main Campus Student Center: a long white canopy roof with a wood soffit on brick piers and angled white
 // struts over the glass hall, and the big cream ECU letters out front (from the Commons photo).
+const SONIC_PLAZA = [-138, 95];          // round brick plaza at the library clock tower (OSM way 253127029)
+const CLOCK_TOWER = [-119.5, 83.5];      // OSM way 253127039
+
 function studentCenter(world, b, s, collider) {
   const g = new THREE.Group();
-  const e = frontEdge(world, b); if (!e) return g;
+  const e = frontEdge(world, b, undefined, SONIC_PLAZA); if (!e) return g;
   const len = Math.min(e.L * 0.75, 70), dep = 16, H = s.h + 2.2;
   const P = [], W = [];
   const at = (geo, along, out, y) => { geo.rotateY(Math.atan2(e.nx, e.nz)); geo.translate(e.mx + e.tx * along + e.nx * out, y, e.mz + e.tz * along + e.nz * out); return geo; };
@@ -163,16 +167,16 @@ function studentCenter(world, b, s, collider) {
   const L = [];
   const cream = '#e6dcc4', y0 = 0.3, out = 18, h = 3.0;
   const box = (w, hh, d, along, yy) => L.push(colored(at(new THREE.BoxGeometry(w, hh, d), along, out, yy), cream));
-  box(0.5, h, 0.6, -5.2, y0 + h / 2); for (const yy of [y0 + 0.25, y0 + h / 2, y0 + h - 0.25]) box(1.7, 0.5, 0.6, -4.6, yy);
+  box(0.5, h, 0.6, 5.2, y0 + h / 2); for (const yy of [y0 + 0.25, y0 + h / 2, y0 + h - 0.25]) box(1.7, 0.5, 0.6, 4.6, yy);
   const cArc = new THREE.TorusGeometry(1.25, 0.27, 6, 14, Math.PI * 1.45); cArc.rotateZ(Math.PI * 0.27); cArc.scale(1, 1.2, 1); cArc.rotateY(0);
   L.push(colored(at(cArc, 0, out, y0 + h / 2), cream));
   const uArc = new THREE.TorusGeometry(0.95, 0.27, 6, 12, Math.PI); uArc.rotateZ(Math.PI);
-  L.push(colored(at(uArc, 4.4, out, y0 + 1.25), cream));
-  box(0.54, h - 1.25, 0.6, 3.45, y0 + 1.25 + (h - 1.25) / 2); box(0.54, h - 1.25, 0.6, 5.35, y0 + 1.25 + (h - 1.25) / 2);
+  L.push(colored(at(uArc, -4.4, out, y0 + 1.25), cream));
+  box(0.54, h - 1.25, 0.6, -3.45, y0 + 1.25 + (h - 1.25) / 2); box(0.54, h - 1.25, 0.6, -5.35, y0 + 1.25 + (h - 1.25) / 2);
   box(12.5, 0.3, 1.2, 0, 0.15);
   const lm = new THREE.Mesh(mergeGeometries(L.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
   lm.castShadow = lm.receiveShadow = true; g.add(lm);
-  for (const along of [-4.6, 0, 4.4]) collider.addCircle(e.mx + e.tx * along + e.nx * out, e.mz + e.tz * along + e.nz * out, 1.5);
+  for (const along of [4.6, 0, -4.4]) collider.addCircle(e.mx + e.tx * along + e.nx * out, e.mz + e.tz * along + e.nz * out, 1.5);
   g.add(lettering('STUDENT CENTER', e, s.h - 2.5, Math.min(18, e.L * 0.4), 1.4, { out: 0.2, fg: '#3a2552', bg: '#cdb894' }));
   return g;
 }
@@ -181,9 +185,9 @@ function studentCenter(world, b, s, collider) {
 // pyramid lantern) and its round brick plaza with the fountain jets, from the Commons photos.
 function joyner(world, b, s, collider) {
   const g = new THREE.Group();
-  const e = frontEdge(world, b, (r) => r.k !== 'road'); if (!e) return g;
-  const tx = e.mx + e.nx * 5 + e.tx * (e.L * 0.25), tz = e.mz + e.nz * 5 + e.tz * (e.L * 0.25);
-  const ry = Math.atan2(e.nx, e.nz);
+  const e = frontEdge(world, b, undefined, SONIC_PLAZA); if (!e) return g;
+  const [tx, tz] = CLOCK_TOWER;
+  const ry = Math.atan2(SONIC_PLAZA[0] - tx, SONIC_PLAZA[1] - tz);
   const P = [];
   const T = 6.4, H = 30;
   for (let y = 0; y < H; y += 1.8) {
@@ -215,9 +219,9 @@ function joyner(world, b, s, collider) {
   }
   collider.addCircle(tx, tz, T * 0.75);
   // Round brick plaza with concentric cream rings, centred in front of the tower.
-  const px = tx + e.nx * 22, pz = tz + e.nz * 22;
+  const [px, pz] = SONIC_PLAZA;
   const plaza = [];
-  for (const [r0, r1, col, y] of [[0, 19, '#93432f', 0.06], [10.5, 11.6, '#e5dcc8', 0.065], [17.6, 19, '#e5dcc8', 0.065], [0, 5.5, '#8a3d2b', 0.068]]) {
+  for (const [r0, r1, col, y] of [[10.5, 11.6, '#e5dcc8', 0.065], [17.6, 19, '#e5dcc8', 0.065], [0, 5.5, '#8a3d2b', 0.068], [5.5, 6.1, '#e5dcc8', 0.067]]) {
     const ring = new THREE.RingGeometry(Math.max(r0, 0.001), r1, 48).rotateX(-Math.PI / 2); ring.translate(px, y, pz); plaza.push(colored(ring, col));
   }
   const pm = new THREE.Mesh(mergeGeometries(plaza.map((q) => { q = q.index ? q.toNonIndexed() : q; q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
@@ -225,8 +229,49 @@ function joyner(world, b, s, collider) {
   const jets = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.6, 1.6, 10, 1, true).translate(0, 0.8, 0), new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.4, depthWrite: false }));
   jets.position.set(px, 0.06, pz); g.add(jets);
   g.userData.update = (t) => { jets.scale.y = 0.85 + 0.2 * Math.sin(t * 7); };
-  g.add(lettering('J. Y. JOYNER LIBRARY', e, s.h - 3, Math.min(16, e.L * 0.35), 1.2, { out: 0.2, fg: '#3b2a2a', bg: '#eadcbf' }));
+  g.add(colonnade(collider));
   return g;
+}
+
+
+// The colonnade: an arcade of white columns along the brick walk that runs from Sonic Plaza between Joyner
+// Library and Joyner East up to the Mall, with a big arch at each end. Placed from the OSM gap between the two
+// buildings and the user's description; no reference photo was available, so proportions are estimated.
+function colonnade(collider) {
+  const A = new THREE.Vector2(-128.5, 74.5), Bp = new THREE.Vector2(-107.5, 33.5);
+  const d = Bp.clone().sub(A), L = d.length(); d.normalize();
+  const n = new THREE.Vector2(-d.y, d.x), half = 6.0, colH = 5.2, R = 0.3;
+  const WHITE = '#f2ede1', STONE = '#e2dac9';
+  const P = [];
+  const place = (geo, s, o, y, rot = 0) => { geo.rotateY(Math.atan2(d.x, d.y) + rot); geo.translate(A.x + d.x * s + n.x * o, y, A.y + d.y * s + n.y * o); P.push(colored(geo, geo.userData.c || WHITE)); return geo; };
+  const N = Math.max(4, Math.round(L / 4.2)), step = L / N;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= N; i++) {
+      const s = i * step, o = side * half;
+      place(new THREE.CylinderGeometry(R * 0.85, R, colH, 12), s, o, colH / 2);
+      const base = new THREE.BoxGeometry(0.9, 0.35, 0.9); base.userData.c = STONE; place(base, s, o, 0.18);
+      const cap = new THREE.BoxGeometry(0.85, 0.3, 0.85); cap.userData.c = STONE; place(cap, s, o, colH + 0.15);
+      collider.addCircle(A.x + d.x * s + n.x * o, A.y + d.y * s + n.y * o, 0.5);
+      if (i < N) {
+        // Round arch to the next column, in the plane of the row.
+        const arch = new THREE.TorusGeometry(step / 2 - 0.2, 0.22, 5, 12, Math.PI); arch.rotateY(Math.PI / 2);
+        place(arch, s + step / 2, o, colH + 0.3);
+        const span = new THREE.BoxGeometry(0.5, 0.9, step); place(span, s + step / 2, o, colH + 0.3 + step / 2 - 0.2 + 0.25);
+      }
+    }
+    const ent = new THREE.BoxGeometry(0.8, 0.6, L + 1.2); ent.userData.c = STONE; place(ent, L / 2, side * half, colH + step / 2 + 0.95);
+  }
+  // Cross beams tie the two arcades together overhead.
+  for (let i = 0; i <= N; i += 2) place(new THREE.BoxGeometry(2 * half + 0.6, 0.35, 0.35), i * step, 0, colH + step / 2 + 0.7);
+  // Big arches spanning the walk at both ends.
+  for (const s of [0, L]) {
+    const arch = new THREE.TorusGeometry(half, 0.4, 6, 20, Math.PI); arch.scale(1, 0.55, 1);
+    place(arch, s, 0, colH + 0.3, Math.PI / 2);
+    const lintel = new THREE.BoxGeometry(2 * half + 1.2, 0.7, 0.9); lintel.userData.c = STONE; place(lintel, s, 0, colH + half * 0.55 + 0.75);
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'colonnade';
+  return mesh;
 }
 
 // Dining halls: a glass front under a white canopy edge, with the hall's name in big letters.

@@ -186,11 +186,13 @@ def area_kind(t):
         return "parking"
     if t.get("natural") == "sand":
         return "sand"
+    if t.get("highway") == "pedestrian" and t.get("area") == "yes":
+        return "plaza"
     if t.get("amenity") in ("university", "college"):
         return "campus"
     return None
 
-AREA_ORDER = ["campus", "grass", "wood", "sand", "parking", "pitch", "track", "stadium", "water"]
+AREA_ORDER = ["campus", "grass", "wood", "sand", "parking", "plaza", "pitch", "track", "stadium", "water"]
 areas = []
 named = []  # (name, polygon, importance)
 for kind, i, t, p in TP:
@@ -290,11 +292,12 @@ for kind, i, t, p in TP:
         if b in ("grandstand", "stadium") or (STADIUM_P.contains(pp.centroid) and a0 < 6000 and b != "yes"):
             continue
         pp = pp.simplify(0.5)
-        pp = Polygon(pp.exterior.coords)  # drop courtyards for v1
         if not pp.is_valid:
             pp = pp.buffer(0)
             if not isinstance(pp, Polygon):
                 continue
+        # Keep real courtyards (e.g. Joyner Library's), drop tiny light wells.
+        holes = [h for h in pp.interiors if Polygon(h).area > 60]
         a = pp.area
         c = pp.centroid
         on_campus = CAMPUS_P.contains(c)
@@ -334,6 +337,11 @@ for kind, i, t, p in TP:
             ring = ring[::-1]
         rec = {"r": [v for xy in ring for v in (dm(xy[0]), dm(xy[1]))], "h": dm(H), "c": cls, "v": var,
                "f": roof, "n": name_idx(nm), "id": i}
+        if holes:
+            rec["hl"] = []
+            for h in holes:
+                hr = list(h.coords)[:-1]
+                rec["hl"].append([v for xy in hr for v in (dm(xy[0]), dm(xy[1]))])
         if roof == 1:
             rec["o"] = [v for xy in obb(pp) for v in (dm(xy[0]), dm(xy[1]))]
         if in_grid:
@@ -349,7 +357,7 @@ BLD = unary_union([p.buffer(2.0) for p in bpolys])
 random.seed(1907)  # ECU founded 1907
 WATER = unary_union([p for k, p, n in areas if k == "water"] + [l.buffer(w / 2) for l, w, n in rivers]) \
     if areas else Polygon()
-HARD = unary_union([p for k, p, n in areas if k in ("parking", "pitch", "track", "stadium", "sand")])
+HARD = unary_union([p for k, p, n in areas if k in ("parking", "plaza", "pitch", "track", "stadium", "sand")])
 BLOCK = prep(unary_union([BLD, ROADS, WATER, HARD, STADIUM.buffer(8)]))
 
 def grove(x, z):

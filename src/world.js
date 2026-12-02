@@ -27,7 +27,7 @@ export function decodeWorld(w) {
   const b = w.bounds.map((v) => v / 10);
   return {
     raw: w, bounds: { x0: b[0], z0: b[1], x1: b[2], z1: b[3] },
-    buildings: w.b.map((r) => ({ ring: d(r.r), h: r.h / 10, cls: r.c, v: r.v, roof: r.f, name: r.n >= 0 ? w.names[r.n] : null, obb: r.o ? d(r.o) : null, grid: !!r.g, party: !!r.party, id: r.id })),
+    buildings: w.b.map((r) => ({ ring: d(r.r), h: r.h / 10, cls: r.c, v: r.v, roof: r.f, name: r.n >= 0 ? w.names[r.n] : null, obb: r.o ? d(r.o) : null, holes: (r.hl || []).map(d), grid: !!r.g, party: !!r.party, id: r.id })),
     areas: w.areas.map((a) => ({ k: a.k, ring: d(a.r), holes: (a.h || []).map(d) })),
     rivers: w.rivers.map((r) => ({ w: r.w / 10, pts: d(r.p) })),
     roads: w.roads.map((r) => ({ k: r.k, w: r.w / 10, pts: d(r.p), name: r.n })),
@@ -209,8 +209,8 @@ const NOWIN = [0, 0, 0, 0];
 function signedArea(r) { let a = 0; for (let i = 0, n = r.length / 2; i < n; i++) { const j = (i + 1) % n; a += r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]; } return a / 2; }
 function polyArea(r) { return Math.abs(signedArea(r)); }
 
-function addWalls(B, ring, y0, y1, col, trim, kind, win, uStart = 0) {
-  const n = ring.length / 2, sgn = signedArea(ring) > 0 ? 1 : -1;
+function addWalls(B, ring, y0, y1, col, trim, kind, win, uStart = 0, inward = false) {
+  const n = ring.length / 2, sgn = (signedArea(ring) > 0 ? 1 : -1) * (inward ? -1 : 1);
   let u = uStart;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
@@ -229,9 +229,11 @@ function addWalls(B, ring, y0, y1, col, trim, kind, win, uStart = 0) {
   }
 }
 
-function addCap(B, ring, y, col, trim) {
+function addCap(B, ring, y, col, trim, holes = []) {
   const pts = []; for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i], ring[i + 1]));
-  const tris = THREE.ShapeUtils.triangulateShape(pts, []);
+  const hs = holes.map((h) => { const q = []; for (let i = 0; i < h.length; i += 2) q.push(new THREE.Vector2(h[i], h[i + 1])); return q; });
+  const tris = THREE.ShapeUtils.triangulateShape(pts, hs);
+  pts.push(...hs.flat());
   const up = [0, 1, 0], w = [0, y, y, 4];
   for (const [a, b, c] of tris) {
     const A = pts[a], Bp = pts[b], Cp = pts[c];
@@ -377,7 +379,8 @@ export function buildBuildings(world, skip = new Set(), extra = new Map(), style
     if (roofType === 0) {
       const parapet = b.h > 4.5 ? 0.9 : 0.25;
       addWalls(B, r, 0, b.h + parapet, wall, trim, kind, win);
-      addCap(B, r, b.h, flat, trim);
+      for (const h of b.holes) addWalls(B, h, 0, b.h + parapet, wall, trim, kind, win, 0, true);
+      addCap(B, r, b.h, flat, trim, b.holes);
     } else {
       addWalls(B, r, 0, b.h, wall, trim, kind, win);
       addCap(B, r, b.h - 0.05, roof, trim);
@@ -775,9 +778,10 @@ export function buildRoads(world, places = null) {
       }
     }
   });
-  // Parking lots: asphalt polygons with painted stalls (in world space).
+  // Parking lots (asphalt with painted stalls) and brick plazas, as polygons in world space.
   for (const a of world.areas) {
-    if (a.k !== 'parking') continue;
+    if (a.k !== 'parking' && a.k !== 'plaza') continue;
+    const plaza = a.k === 'plaza';
     const pts = []; for (let i = 0; i < a.ring.length; i += 2) pts.push(new THREE.Vector2(a.ring[i], a.ring[i + 1]));
     const holes = a.holes.map((h) => { const q = []; for (let i = 0; i < h.length; i += 2) q.push(new THREE.Vector2(h[i], h[i + 1])); return q; });
     let tris; try { tris = THREE.ShapeUtils.triangulateShape(pts, holes); } catch { continue; }
@@ -785,7 +789,7 @@ export function buildRoads(world, places = null) {
     for (const t of tris) {
       const [A, B, Cc] = t.map((i) => all[i]);
       const cr = (B.x - A.x) * (Cc.y - A.y) - (B.y - A.y) * (Cc.x - A.x);
-      for (const P of cr < 0 ? [A, B, Cc] : [A, Cc, B]) push(P.x, 0.025, P.y, 0, 0, 3, 0);
+      for (const P of cr < 0 ? [A, B, Cc] : [A, Cc, B]) plaza ? push(P.x, 0.05, P.y, P.x, P.y, 5, 2) : push(P.x, 0.025, P.y, 0, 0, 3, 0);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -843,7 +847,7 @@ export function buildRoads(world, places = null) {
           alb = mix(vec3(0.42, 0.15, 0.1), vec3(0.52, 0.2, 0.13), id) * (0.9 + 0.12 * n1);
           float joint = max(step(fract(um / 0.1), 0.1), step(br, 0.06));
           alb = mix(alb, vec3(0.5, 0.46, 0.4), joint * (1.0 - clamp(fw, 0.0, 1.0)) * 0.7);
-          if (cap < 0.5 && au > 1.0 - 0.22 / max(w * 0.5, 0.5)) alb = vec3(0.36, 0.13, 0.09);
+          if (k < 4.5 && cap < 0.5 && au > 1.0 - 0.22 / max(w * 0.5, 0.5)) alb = vec3(0.36, 0.13, 0.09);
         } else {
           // Parking: asphalt with stall stripes laid on a world grid.
           alb = vec3(0.12, 0.115, 0.11) * (0.85 + 0.25 * n1 + 0.1 * n2);

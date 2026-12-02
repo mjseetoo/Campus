@@ -99,3 +99,4 @@ University. No official seal or logos.
 
 Not photographed in this pass (era-based styles, to verify): the dining halls (Todd, West End), Mendenhall,
 Christenbury, Minges, Bate, Brewster, the residence towers, and Wright Auditorium's portico details.
+| (user feedback) | The colonnade between Joyner Library and Joyner East (the communications building) linking the Student Center lawn to the Mall: an arcade of white columns with end arches along the brick walk from Sonic Plaza. Placed from the OSM gap and Sonic Plaza (way 253127029); no photo available, proportions estimated. Student Center's ECU letters face its lawn toward the library. Library courtyard restored; clock tower at OSM way 253127039. |
