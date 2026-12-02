@@ -102,6 +102,7 @@ async function main() {
   const buildings = buildBuildings(world, skip, extra, styles);
   scene.add(buildings);
   for (const b of world.buildings) if (!skip.has(b.id)) { collider.addRing(b.ring); for (const h of b.holes) collider.addRing(h); }
+  for (const r of buildings.userData.rings) collider.addRing(r);
   if (stadium) scene.add(stadium.group);
   scene.add(buildSigns(world, styles, collider));
   const specials = buildSpecials(world, styles, collider); scene.add(specials);

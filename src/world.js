@@ -166,6 +166,9 @@ const FACADE = {
   1: [3.0, 3.4, 0.95, 1.45],
   2: [3.8, 4.0, 2.2, 2.0],
   3: [7.6, 4.4, 1.9, 5.0],
+  13: [3.2, 2.8, 0.9, 1.5],  // Craftsman bungalow: lap siding, 3-over-1 windows
+  14: [3.1, 2.9, 0.85, 1.55], // Colonial Revival: clapboard, 6-over-6 with shutters
+  15: [3.0, 2.6, 0.8, 1.4],  // Tudor Revival / brick bungalow: brick, casements
   6: [4.0, 3.4, 1.0, 1.9],   // historic: 6-over-6 sash windows with stone sills and lintels
   7: [3.6, 6.0, 0.9, 2.6],   // striped brick (Joyner): narrow slots
   8: [3.6, 1.6, 1.0, 1.4],   // mid-century: ribbon windows between concrete floor bands
@@ -342,10 +345,163 @@ function addInsetRoof(B, ring, y, roofCol, trim) {
   addCap(B, ring, y - 0.05, roofCol, trim);
 }
 
+
+// ------------------------------------------------------------------ houses (The Grid and the neighbourhoods)
+// College View Historic District survey (National Register 1992): Craftsman bungalows, Colonial Revival and Tudor
+// Revival houses, c. 1909-1940s, on sidewalked streets under big oaks. Archetype by hash; porch faces the street.
+const HOUSE = {
+  craft: { kind: 13, walls: ['#7d8f6a', '#b49a72', '#8a9aa8', '#e8dcc0', '#f4f1ea', '#9c5a45', '#5f7a7a', '#c9b48a'], trim: '#f6f2e8', roofs: ['#4b4a4c', '#5a4b42', '#3f4a45', '#57524d'], h: 3.7, pitch: 0.3, over: 0.85 },
+  colonial: { kind: 14, walls: ['#f4f1ea', '#efe3c2', '#e6d8b8', '#dfe6ea', '#f2e6d0', '#e9e4da'], trim: '#fbf8f1', roofs: ['#3d3f44', '#4a4744', '#33373b'], h: 6.3, pitch: 0.45, over: 0.3 },
+  tudor: { kind: 15, walls: ['#8e4a36', '#7a4334', '#9a5a42', '#a0533c'], trim: '#efe6d2', roofs: ['#3d3f44', '#4d4a48', '#35383c'], h: 5.6, pitch: 0.68, over: 0.35 },
+  brickbung: { kind: 15, walls: ['#a0533c', '#8e4a36', '#b0644a'], trim: '#f6f2e8', roofs: ['#4b4a4c', '#3f4a45', '#2f5246'], h: 3.6, pitch: 0.3, over: 0.75, hip: true },
+};
+
+function roadIndex(world) {
+  const cell = 40, grid = new Map();
+  for (const r of world.roads) {
+    if (r.k !== 'road') continue;
+    for (let i = 0; i < r.pts.length - 2; i += 2) {
+      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3];
+      const seg = [ax, az, bx, bz, r.w];
+      for (let x = Math.floor(Math.min(ax, bx) / cell); x <= Math.floor(Math.max(ax, bx) / cell); x++)
+        for (let z = Math.floor(Math.min(az, bz) / cell); z <= Math.floor(Math.max(az, bz) / cell); z++) {
+          const k = x + ',' + z; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(seg);
+        }
+    }
+  }
+  return (x, z) => {
+    let best = null;
+    for (let rad = 1; rad <= 3 && !best; rad++)
+      for (let gx = Math.floor(x / cell) - rad; gx <= Math.floor(x / cell) + rad; gx++)
+        for (let gz = Math.floor(z / cell) - rad; gz <= Math.floor(z / cell) + rad; gz++)
+          for (const [ax, az, bx, bz, w] of grid.get(gx + ',' + gz) || []) {
+            const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+            let t = ((x - ax) * dx + (z - az) * dz) / L2; t = Math.max(0, Math.min(1, t));
+            const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+            if (!best || d < best.d) best = { d, px, pz, w };
+          }
+    return best;
+  };
+}
+
+// An oriented box into a batch (kind 5: plain coloured surface, no windows).
+function addBox(B, cx, cy, cz, sx, sy, sz, ang, col, trim) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const P = (x, y, z) => [cx + x * c + z * s, cy + y, cz - x * s + z * c];
+  const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+  const faces = [
+    [[hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz], [hx, -hy, hz], [1, 0, 0]],
+    [[-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz], [-hx, -hy, -hz], [-1, 0, 0]],
+    [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [0, 1, 0]],
+    [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz], [0, 0, 1]],
+    [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz], [0, 0, -1]],
+  ];
+  const w = [0, cy - hy, cy + hy, 5];
+  for (const [a, b, d, e, n] of faces) {
+    const nn = [n[0] * c + n[2] * s, n[1], -n[0] * s + n[2] * c];
+    const A = P(...a), Bq = P(...b), Cq = P(...d), D = P(...e);
+    // Wind each face so its front faces outward.
+    const tn = triNormal(A, Bq, Cq);
+    const order = tn.x * nn[0] + tn.y * nn[1] + tn.z * nn[2] > 0 ? [A, Bq, Cq, A, Cq, D] : [A, Cq, Bq, A, D, Cq];
+    for (const v of order) B.v(...v, nn, col, trim, w, NOWIN);
+  }
+}
+
+function buildHouse(B, b, nearRoad, rings) {
+  const hv = ((b.id * 2654435761) >>> 0) / 4294967296, h2 = ((b.id * 40503 + 7) >>> 0) % 1000 / 1000;
+  const r = b.ring, area = polyArea(r);
+  const type = area < 45 ? 'shed' : hv < 0.45 ? 'craft' : hv < 0.75 ? 'colonial' : hv < 0.9 ? 'tudor' : 'brickbung';
+  if (type === 'shed') {
+    const col = C('#d9d2c4'), roof = C('#5a5652');
+    addWalls(B, r, 0, 2.6, col, col, 5, NOWIN); addCap(B, r, 2.6, roof, col);
+    return;
+  }
+  const H = HOUSE[type];
+  const wall = C(H.walls[Math.floor(h2 * H.walls.length)]), trim = C(H.trim), roof = C(H.roofs[Math.floor(hv * 97) % H.roofs.length]);
+  const fw = FACADE[H.kind], win = [fw[0], fw[1], fw[2], fw[3]];
+  const wallH = H.h * (area > 220 && type === 'craft' ? 1.25 : 1);
+  addWalls(B, r, 0, wallH, wall, trim, H.kind, win);
+  // Roof: gable along the long axis (hip for brick bungalows) when the plan is near-rectangular, else hipped.
+  const obb = obbOf(r);
+  let ridgeEnds = null;
+  if (obb && area / obb.area > 0.72) {
+    const p = obb.pts;
+    const e0 = Math.hypot(p[2] - p[0], p[3] - p[1]), e1 = Math.hypot(p[4] - p[2], p[5] - p[3]);
+    const S = Math.min(e0, e1), rise = Math.min(S * H.pitch, 6);
+    addCap(B, r, wallH - 0.05, roof, trim);
+    addPitchedRoof(B, p, wallH, !!H.hip, roof, wall, trim, rise, H.over);
+    const long0 = e0 >= e1, ux = long0 ? (p[2] - p[0]) / e0 : (p[4] - p[2]) / e1, uz = long0 ? (p[3] - p[1]) / e0 : (p[5] - p[3]) / e1;
+    const cx = (p[0] + p[4]) / 2, cz = (p[1] + p[5]) / 2, Lh = (long0 ? e0 : e1) / 2;
+    ridgeEnds = { cx, cz, ux, uz, Lh, top: wallH + rise };
+  } else {
+    addInsetRoof(B, r, wallH, roof, trim);
+  }
+  // Chimney at one gable end on brick and Colonial houses.
+  if (ridgeEnds && (type === 'tudor' || (type === 'colonial' && h2 > 0.4) || (type === 'craft' && h2 > 0.7))) {
+    const s = h2 > 0.55 ? 1 : -1, d = ridgeEnds.Lh - 0.5;
+    addBox(B, ridgeEnds.cx + ridgeEnds.ux * d * s, ridgeEnds.top / 2 + 0.4, ridgeEnds.cz + ridgeEnds.uz * d * s, 0.8, ridgeEnds.top + 0.8, 1.0, Math.atan2(ridgeEnds.ux, ridgeEnds.uz), C('#8e4a36'), trim);
+  }
+  // Front porch facing the street.
+  const [cx, cz] = ringCentroid(r);
+  const rd = nearRoad(cx, cz);
+  if (!rd) return;
+  const n = r.length / 2;
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ax = r[2 * i], az = r[2 * i + 1], bx = r[2 * j], bz = r[2 * j + 1], L = Math.hypot(bx - ax, bz - az);
+    if (L < 4) continue;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    let nx = (bz - az) / L, nz = -(bx - ax) / L;
+    if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
+    const facing = (rd.px - mx) * nx + (rd.pz - mz) * nz;
+    if (facing <= 0) continue;
+    const d = Math.hypot(rd.px - mx, rd.pz - mz) - facing * 0.5;
+    if (!best || d < best.d) best = { d, mx, mz, nx, nz, L, tx: -nz, tz: nx };
+  }
+  if (!best) return;
+  const e = best, ang = Math.atan2(e.nx, e.nz);
+  const W = type === 'colonial' ? Math.min(3.4, e.L - 1) : type === 'tudor' ? Math.min(2.4, e.L - 1) : Math.min(e.L - 0.8, 9.5);
+  const D = type === 'colonial' ? 1.8 : type === 'tudor' ? 1.3 : 2.6;
+  const at = (along, out) => [e.mx + e.tx * along + e.nx * out, e.mz + e.tz * along + e.nz * out];
+  const floorC = C('#8f8a84'), white = C('#f6f2e8'), brick = C('#8e4a36');
+  const [fx, fz] = at(0, D / 2);
+  addBox(B, fx, 0.3, fz, W, 0.6, D, ang, floorC, trim);                              // porch floor
+  const [sx, sz] = at(0, D + 0.35); addBox(B, sx, 0.2, sz, Math.min(2, W), 0.4, 0.7, ang, floorC, trim);   // steps
+  const roofY = type === 'colonial' ? 3.4 : 3.0;
+  const [rx, rz] = at(0, D / 2 - 0.1);
+  addBox(B, rx, roofY + 0.12, rz, W + 0.5, 0.24, D + 0.5, ang, roof, trim);          // porch roof
+  addBox(B, rx, roofY - 0.05, rz, W + 0.4, 0.14, D + 0.35, ang, white, trim);       // fascia
+  const cols = type === 'craft' || type === 'brickbung' ? Math.max(2, Math.round(W / 3.2) + 1) : 2;
+  for (let i = 0; i < cols; i++) {
+    const along = cols === 1 ? 0 : -W / 2 + 0.3 + i * (W - 0.6) / (cols - 1);
+    const [qx, qz] = at(along, D - 0.25);
+    if (type === 'craft' || type === 'brickbung') {
+      addBox(B, qx, 0.6 + 0.55, qz, 0.6, 1.1, 0.6, ang, brick, trim);               // brick pier
+      addBox(B, qx, 1.7 + (roofY - 1.7) / 2, qz, 0.34, roofY - 1.7, 0.34, ang, white, trim);  // tapered post
+      addBox(B, qx, 1.75, qz, 0.44, 0.1, 0.44, ang, white, trim);
+    } else addBox(B, qx, 0.6 + (roofY - 0.6) / 2, qz, 0.26, roofY - 0.6, 0.26, ang, white, trim);
+  }
+  if (type === 'craft' || type === 'colonial') {   // railings either side of the steps
+    for (const sgn of [-1, 1]) {
+      const len = W / 2 - 1.1; if (len < 0.6) continue;
+      const [qx, qz] = at(sgn * (1.1 + len / 2), D - 0.25);
+      addBox(B, qx, 1.5, qz, len, 0.08, 0.1, ang, white, trim);
+      addBox(B, qx, 0.75, qz, len, 0.06, 0.06, ang, white, trim);
+    }
+  }
+  // Front walk to the street.
+  const walkLen = Math.max(0, best.d - (rd.w || 7) / 2 - D - 0.7);
+  if (walkLen > 0.5) { const [wx, wz] = at(0, D + 0.7 + walkLen / 2); addBox(B, wx, 0.03, wz, 1.2, 0.06, walkLen, ang, C('#b9b1a3'), trim); }
+  // Porch footprint blocks the player (the walk and steps stay open).
+  const c1 = at(-W / 2, 0), c2 = at(W / 2, 0), c3 = at(W / 2, D), c4 = at(-W / 2, D);
+  rings.push([...c1, ...c2, ...c3, ...c4]);
+}
+
 // extra: Map of building id -> 1 party house, 2 late-night party house, 3 storefront (bars and shops).
 export function buildBuildings(world, skip = new Set(), extra = new Map(), styles = new Map()) {
   const chunks = new Map();
   const CH = 250;
+  const nearRoad = roadIndex(world), rings = [];
   for (const b of world.buildings) {
     if (skip.has(b.id)) continue;
     const r = b.ring;
@@ -366,6 +522,7 @@ export function buildBuildings(world, skip = new Set(), extra = new Map(), style
     const area = polyArea(r);
     let roofType = b.roof;
     let obb = null;
+    if (b.cls === 1 && !st) { B.cur = extra.get(b.id) || 0; buildHouse(B, b, nearRoad, rings); continue; }
     if (st && (st.roofType === 'tile' || st.roofType === 'metal') && b.cls !== 3) {
       // Hipped roof on any footprint: slopes from the eaves up to an inset ring, then a flat crown.
       addWalls(B, r, 0, b.h, wall, trim, kind, win);
@@ -398,6 +555,7 @@ export function buildBuildings(world, skip = new Set(), extra = new Map(), style
     m.castShadow = true; m.receiveShadow = true;
     group.add(m);
   }
+  group.userData.rings = rings;
   return group;
 }
 
@@ -498,6 +656,35 @@ export function facadeMaterial() {
               bool fr = abs(fx) < ww * 0.5 + 0.08 && fy > 0.82 && fy < 0.98 + wh && inBody;
               if (fr) alb = vec3(0.92);
               if (abs(fx) < ww * 0.5 && fy > 0.9 && fy < 0.9 + wh && inBody) { glass = true; gy = (fy - 0.9) / wh; }
+            } else if (kind > 12.5) {     // houses
+              float y0 = 0.9;
+              bool win = abs(fx) < ww * 0.5 && fy > y0 && fy < y0 + wh && inBody;
+              bool fr = abs(fx) < ww * 0.5 + 0.09 && fy > y0 - 0.09 && fy < y0 + wh + 0.09 && inBody;
+              if (kind < 14.5) {
+                alb *= 0.9 + 0.1 * smoothstep(0.0, 0.16, fract(y / 0.2));           // lap siding / clapboard
+                if (y < 0.55) alb = vec3(0.42, 0.2, 0.15);                           // brick foundation
+                if (top - y < 0.25) alb = vTrim;
+              } else {
+                float row = floor(y / 0.075), fwb = fwidth(y) * 20.0;
+                float mortar = max(step(fract(y / 0.075), 0.12), step(fract(vWall.x / 0.21 + 0.5 * mod(row, 2.0)), 0.05));
+                alb = mix(alb * (0.92 + 0.12 * ihash(vec2(row, floor(vWall.x / 0.21)))), vec3(0.72, 0.68, 0.6), mortar * 0.6 * (1.0 - clamp(fwb, 0.0, 1.0)));
+                if (top - y < 0.3) alb = vTrim;
+              }
+              if (kind > 13.5 && kind < 14.5 && abs(abs(fx) - ww * 0.5 - 0.33) < 0.24 && fy > y0 && fy < y0 + wh && inBody) {
+                // Louvered shutters in a dark green, black or navy.
+                float sh = ihash(vec2(floor(vWall.z * 3.0), 3.0));
+                alb = (sh < 0.4 ? vec3(0.07, 0.13, 0.09) : sh < 0.7 ? vec3(0.05, 0.05, 0.06) : vec3(0.06, 0.08, 0.15)) * (0.85 + 0.15 * step(0.5, fract(fy * 9.0)));
+              }
+              if (fr) alb = vTrim;
+              if (win) {
+                glass = true; gy = (fy - y0) / wh;
+                float t = (fy - y0) / wh;
+                bool bar = false;
+                if (kind < 13.5) bar = t > 0.62 && (abs(fx) < 0.025 || abs(abs(fx) - ww * 0.25) < 0.02) || abs(t - 0.6) < 0.025;   // 3-over-1
+                else if (kind < 14.5) bar = abs(fx) < 0.03 || abs(abs(fx) - ww * 0.25) < 0.02 || abs(t - 0.5) < 0.03 || abs(t - 0.25) < 0.015 || abs(t - 0.75) < 0.015; // 6-over-6
+                else bar = abs(fx) < 0.03 || abs(t - 0.33) < 0.02 || abs(t - 0.66) < 0.02;   // casement
+                if (bar) { glass = false; alb = vTrim; }
+              }
             } else {                      // beige tower
               if (abs(fx) < ww * 0.5 && fy > 0.8 && fy < 0.8 + wh && inBody && fract(vWall.x / 40.0) > 0.06) { glass = true; gy = (fy - 0.8) / wh; }
             }
@@ -507,6 +694,8 @@ export function facadeMaterial() {
               alb = mix(vec3(0.07, 0.085, 0.10), vec3(0.17, 0.19, 0.22), gy);
               if (big) alb = mix(alb, uSkyMid * 0.55 + 0.03, 0.35 * (1.0 - uNight));
               emit = vec3(1.0, 0.62, 0.28) * step(big ? 0.25 : 0.42, h) * uNight * (0.6 + 0.5 * h);
+              bool partyW = (vExtra > 0.5 && vExtra < 1.5) || (vExtra > 1.5 && vExtra < 2.5 && uParty > 0.5);
+              if (partyW) emit = hue(fract(uTime * 0.12 + cell * 0.21 + fl * 0.37)) * uNight * 1.15;
             }
           }
           if (fh > 0.0 && top > 2.6 && !shop && kind < 5.5) {
