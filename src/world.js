@@ -175,8 +175,9 @@ function facadeColors(b) {
 }
 
 class Batch {
-  constructor() { this.pos = []; this.nrm = []; this.col = []; this.trim = []; this.wall = []; this.win = []; }
+  constructor() { this.pos = []; this.nrm = []; this.col = []; this.trim = []; this.wall = []; this.win = []; this.ex = []; this.cur = 0; }
   v(x, y, z, n, col, trim, wall, win) {
+    this.ex.push(this.cur);
     this.pos.push(x, y, z); this.nrm.push(n[0], n[1], n[2]);
     this.col.push(col.r, col.g, col.b); this.trim.push(trim.r, trim.g, trim.b);
     this.wall.push(wall[0], wall[1], wall[2], wall[3]); this.win.push(win[0], win[1], win[2], win[3]);
@@ -190,6 +191,7 @@ class Batch {
     g.setAttribute('aTrim', new THREE.Float32BufferAttribute(this.trim, 3));
     g.setAttribute('aWall', new THREE.Float32BufferAttribute(this.wall, 4));
     g.setAttribute('aWin', new THREE.Float32BufferAttribute(this.win, 4));
+    g.setAttribute('aExtra', new THREE.Float32BufferAttribute(this.ex, 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -296,7 +298,8 @@ export function obbOf(ring) {
   return { area: best.area, pts: [...P(a0, b0), ...P(a1, b0), ...P(a1, b1), ...P(a0, b1)] };
 }
 
-export function buildBuildings(world, skip = new Set()) {
+// extra: Map of building id -> 1 party house, 2 late-night party house, 3 storefront (bars and shops).
+export function buildBuildings(world, skip = new Set(), extra = new Map()) {
   const chunks = new Map();
   const CH = 250;
   for (const b of world.buildings) {
@@ -307,6 +310,7 @@ export function buildBuildings(world, skip = new Set()) {
     const key = `${Math.floor(cx / CH)},${Math.floor(cz / CH)}`;
     if (!chunks.has(key)) chunks.set(key, new Batch());
     const B = chunks.get(key);
+    B.cur = extra.get(b.id) || 0;
     const [wall, trim, roof, flat] = facadeColors(b);
     // Per-building jitter so neighbours differ a little.
     const j = 0.94 + ((b.id * 2654435761) >>> 0) % 1000 / 1000 * 0.12;
@@ -351,17 +355,19 @@ export function facadeMaterial() {
   return new THREE.ShaderMaterial({
     uniforms, lights: true,
     vertexShader: `${SHADOW_VERT_PARS}
-      attribute vec3 color; attribute vec3 aTrim; attribute vec4 aWall; attribute vec4 aWin;
-      varying vec3 vWorld, vN, vCol, vTrim; varying vec4 vWall, vWin;
+      attribute vec3 color; attribute vec3 aTrim; attribute vec4 aWall; attribute vec4 aWin; attribute float aExtra;
+      varying vec3 vWorld, vN, vCol, vTrim; varying vec4 vWall, vWin; varying float vExtra;
       void main() {
         ${SHADOW_VERT_MAIN}
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz; vN = normalize(mat3(modelMatrix) * normal);
-        vCol = color; vTrim = aTrim; vWall = aWall; vWin = aWin;
+        vCol = color; vTrim = aTrim; vWall = aWall; vWin = aWin; vExtra = aExtra;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: `${SHADOW_FRAG_PARS}${GLSL_COMMON}
-      varying vec3 vWorld, vN, vCol, vTrim; varying vec4 vWall, vWin;
+      varying vec3 vWorld, vN, vCol, vTrim; varying vec4 vWall, vWin; varying float vExtra;
+      uniform float uParty;
+      vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
       void main() {
         vec3 n = normalize(vN);
         vec3 alb = vCol;
@@ -376,7 +382,26 @@ export function facadeMaterial() {
           if (y < 0.55) alb = mix(alb, vTrim * 0.62, 0.7);
           if (top - y < 0.5 && top > 3.0) alb = vTrim;
           float fh = vWin.x, sp = vWin.y;
-          if (fh > 0.0 && top > 2.6) {
+          bool shop = vExtra > 2.5 && y < 4.4 && top > 4.0;
+          if (shop) {
+            // Storefront: a glass band with mullions, a door, and a coloured awning above.
+            float m = fract(vWall.x / 3.0);
+            float cellS = floor(vWall.x / 3.0);
+            bool glass = y > 0.45 && y < 3.2 && m > 0.06 && m < 0.94;
+            if (y > 3.3 && y < 3.85) {
+              float a = ihash(vec2(floor(vWall.z * 3.0), 7.0));
+              alb = a < 0.25 ? vec3(0.17, 0.05, 0.33) : a < 0.5 ? vec3(0.85, 0.6, 0.05) : a < 0.75 ? vec3(0.45, 0.07, 0.07) : vec3(0.05, 0.2, 0.12);
+              alb *= 0.8 + 0.2 * step(0.5, fract(vWall.x * 1.2));
+            } else if (glass) {
+              alb = vec3(0.09, 0.1, 0.12);
+              float h = ihash(vec2(cellS, floor(vWall.z * 5.0)));
+              float gy = (y - 0.45) / 2.75;
+              vec3 warm = mix(vec3(1.0, 0.55, 0.25), vec3(0.85, 0.35, 0.9), step(0.7, h));
+              emit = warm * (0.05 + 0.7 * uNight) * (0.45 + 0.55 * gy) * (0.6 + 0.5 * h);
+              emit *= 0.7 + 0.3 * step(0.45, fract(vWall.x * 0.8 + h * 3.0));   // people and shelves inside
+            } else alb = vTrim * 0.7;
+          }
+          if (fh > 0.0 && top > 2.6 && !shop) {
             float fl = floor(y / fh), fy = fract(y / fh) * fh;
             float cx = vWall.x / sp, cell = floor(cx), fx = (fract(cx) - 0.5) * sp;
             float y0 = kind > 2.5 ? 1.4 : (kind > 0.5 && kind < 1.5 ? 0.9 : 1.0);
@@ -390,6 +415,9 @@ export function facadeMaterial() {
               alb = mix(vec3(0.075, 0.085, 0.10), vec3(0.16, 0.18, 0.21), fy / (y0 + vWin.w));
               float on = step(0.42, h);
               emit = vec3(1.0, 0.62, 0.28) * on * uNight * (0.7 + 0.6 * h);
+              // Party houses: every window glows and cycles colour after dark.
+              bool party = (vExtra > 0.5 && vExtra < 1.5) || (vExtra > 1.5 && vExtra < 2.5 && uParty > 0.5);
+              if (party) emit = hue(fract(uTime * 0.12 + cell * 0.21 + fl * 0.37)) * uNight * 1.15;
             }
           }
         } else if (kind < 4.5) {

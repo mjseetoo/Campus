@@ -22,6 +22,7 @@ for (const s of shots) {
     if (s.look) e.lookAt(s.look);
     if (s.view) e.view(...s.view);
     if (s.buzz !== undefined) e.tailgate.buzz = s.buzz;
+    if (s.js) (new Function('e', s.js))(e);
     e.step(s.steps || 8);
     return { pos: [e.player.pos.x.toFixed(1), e.player.pos.z.toFixed(1)], bench: s.bench ? e.bench(30) : null };
   }, s);

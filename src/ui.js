@@ -9,7 +9,7 @@ export class UI {
     this.el = {
       hud: $('#hud'), banner: $('#banner'), toast: $('#toast'), prompt: $('#prompt'), buzz: $('#buzz i'), buzzWrap: $('#buzz'),
       stats: $('#stats'), sg: $('#shotgun'), sgNeedle: $('#shotgun .needle'), sgZone: $('#shotgun .zone'), clock: $('#clock'),
-      mini: $('#minimap'), map: $('#map'), mapCanvas: $('#map canvas'),
+      mini: $('#minimap'), map: $('#map'), mapCanvas: $('#map canvas'), flags: $('#flagc'),
     };
     this.toastT = 0; this.bannerT = 0; this.lastPlace = null;
   }
@@ -43,9 +43,10 @@ export class UI {
     this.el.sgZone.style.left = `${(sg.zone - sg.width / 2) * 100}%`; this.el.sgZone.style.width = `${sg.width * 100}%`;
     this.el.sgNeedle.style.left = `${needle * 100}%`;
   }
-  clock(hour) {
+  flags(n, total) { if (this.el.flags) this.el.flags.textContent = `🏴‍☠️ ${n}/${total} flags`; }
+  clock(hour, day = '', gameDay = false) {
     const h = Math.floor(hour) % 24, m = Math.floor((hour % 1) * 60);
-    const txt = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+    const txt = `${gameDay ? '🏈 ' : ''}${day} ${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
     if (txt !== this._c) { this._c = txt; this.el.clock.textContent = txt; }
   }
 }
@@ -75,7 +76,7 @@ export class MiniMap {
     this.labels = [];
   }
   addLabel(name, x, z) { this.labels.push({ name, x, z }); }
-  draw(px, pz, yaw, face) {
+  draw(px, pz, yaw, face, hints = []) {
     const c = this.ui.el.mini, g = this.mctx, R = c.width / 2;
     g.save(); g.clearRect(0, 0, c.width, c.height);
     g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.clip();
@@ -84,6 +85,9 @@ export class MiniMap {
     const zoom = 1.6;
     g.scale(zoom, zoom);
     g.drawImage(this.base, -this.X(px), -this.Z(pz));
+    // Nearby unfound pirate flags.
+    g.fillStyle = '#141018'; g.strokeStyle = '#fff4e2'; g.lineWidth = 1;
+    for (const [x, z] of hints) { g.beginPath(); g.arc(this.X(x) - this.X(px), this.Z(z) - this.Z(pz), 3, 0, 6.3); g.fill(); g.stroke(); }
     g.restore();
     // Player arrow (map rotates so the camera's forward is up).
     g.save(); g.translate(R, R); g.rotate(yaw - face);

@@ -9,12 +9,25 @@ Built with the `campus-simulator` skill (`.claude/skills/campus-simulator`). Des
 ## Play
 
 - **Desktop:** WASD or arrows to move · mouse to look (click to lock) · Shift sprint · Space jump · scroll to zoom ·
-  **E** crack a cold one / hydrate · **hold Q** to shotgun (release in the gold) · M map · T skip an hour · Esc settings.
+  **E** crack a cold one / hydrate / rent or leave a golf cart / high-five · **hold Q** to shotgun (release in the
+  gold) · **F** beer pong at a porch · **G** game day · M map · T skip an hour · Esc settings.
 - **Phone:** drag on the left to walk (push past the rim to sprint), drag on the right to look, buttons for jump,
-  🥤 (crack / hydrate) and 🍺 (hold to shotgun).
+  🥤 (crack / hydrate / ride), 🍺 (hold to shotgun), 🏓 (beer pong) and 🏈 (game day).
 
-Tailgate coolers are at the stadium lots, on the Mall and on Grid porches. Buzz builds with every beer; the Wright
-Fountain and the water coolers bring it down. Max it out and your friends walk you home.
+What's in town:
+- **Tailgates and the Buzz meter:** coolers at the stadium lots, on the Mall and on Grid porches. The Wright Fountain
+  and the water coolers bring Buzz down; max it out and your friends walk you home.
+- **Golf carts:** rent one at the kiosk outside the Student Center (W/S drive, A/D steer, Space horn, E hop out).
+- **Game day:** Saturdays from 9 AM on the in-game clock (or the 🏈 button). The stands fill, tailgates and flags go
+  up around Dowdy-Ficklen, a marching band plays, the crowd roars when you walk onto the field, and Pee Dee the
+  Pirate (an original cartoon pirate) wanders outside the stands for high-fives.
+- **Downtown:** storefronts and neon bar signs (all made-up names) along Fifth, Evans, Cotanche and Reade; after
+  8:30 PM there are lines out the door and you can grab a drink at the bar.
+- **The Grid at night:** porch parties with string lights and colour-cycling party windows; after 10 PM another 40
+  houses join in and you can hear the music from a block away.
+- **Beer pong:** at any porch party table. Lock your aim, then your power; sink all six of their cups.
+- **Pirate flag hunt:** 25 flags hidden around campus and The Grid; nearby ones show on the minimap.
+- **Achievements:** Settings → 🏆 Achievements.
 
 ## Develop
 

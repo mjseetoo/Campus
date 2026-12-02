@@ -7,7 +7,7 @@ export class Input {
     this.touchHeld = new Set(); this.zoom = 0; this.enabled = false;
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.sens = 1; this.invertY = false;
-    const map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyE: 'act', KeyQ: 'shotgun', KeyM: 'map', KeyT: 'time', Escape: 'menu', KeyC: 'cam' };
+    const map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyE: 'act', KeyQ: 'shotgun', KeyF: 'pong', KeyG: 'gameday', KeyM: 'map', KeyT: 'time', Escape: 'menu', KeyC: 'cam' };
     addEventListener('keydown', (e) => {
       const a = map[e.code]; if (!a) return;
       if (!this.keys.has(a)) this.edges.add(a);

@@ -51,13 +51,20 @@
   #clock { position: fixed; z-index: 5; top: calc(14px + var(--st)); left: calc(14px + var(--sl)); padding: 8px 14px; font-size: 15px; min-height: 40px; display: flex; align-items: center; gap: 8px; }
   #topright { position: fixed; z-index: 5; top: calc(14px + var(--st)); right: calc(14px + var(--sr)); display: flex; gap: 8px; align-items: center; }
   #topright button { padding: 0; width: 44px; height: 44px; font-size: 18px; }
-  #buzz { position: fixed; z-index: 5; top: calc(64px + var(--st)); left: calc(14px + var(--sl)); width: 190px; padding: 8px 12px 10px; font-size: 12px; }
+  #buzz { position: fixed; z-index: 5; top: calc(64px + var(--st)); left: calc(14px + var(--sl)); width: 220px; padding: 8px 12px 10px; font-size: 12px; }
   #buzz span { opacity: 0.8; display: flex; justify-content: space-between; }
   #buzz .track { height: 8px; border-radius: 6px; background: rgba(255, 244, 226, 0.15); margin-top: 6px; overflow: hidden; }
   #buzz i { display: block; height: 100%; background: linear-gradient(90deg, #ffe08a, var(--gold), #ff9a3c); transform-origin: 0 50%; transform: scaleX(0); transition: transform .4s ease; }
   #buzz.hot i { animation: pulse 0.8s ease-in-out infinite alternate; }
   @keyframes pulse { to { filter: brightness(1.35); } }
-  #stats { margin-top: 6px; opacity: 0.65; font-size: 11px; }
+  #stats, #flagc { margin-top: 6px; opacity: 0.65; font-size: 11px; }
+  #pong { position: fixed; inset: 0; z-index: 12; display: none; place-items: center; background: rgba(30, 12, 52, 0.55); }
+  #pong.on { display: grid; }
+  #pong .panel { padding: 12px; text-align: center; }
+  #pong canvas { width: min(560px, calc(100vw - 48px)); aspect-ratio: 4 / 3; border-radius: 12px; display: block; touch-action: none; }
+  #pong .msg { margin: 10px 0; min-height: 1.4em; font-weight: 700; }
+  .ach { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid rgba(255,244,226,.12); opacity: .55; }
+  .ach.got { opacity: 1; } .ach span { font-size: 13px; opacity: .75; }
   #banner { position: fixed; z-index: 5; top: calc(18vh + var(--st)); left: 50%; transform: translate(-50%, -10px); text-align: center; opacity: 0; transition: opacity .6s, transform .6s; pointer-events: none; text-shadow: 0 2px 16px rgba(42, 20, 66, 0.7); }
   #banner.on { opacity: 1; transform: translate(-50%, 0); }
   #banner b { display: block; font-size: clamp(26px, 5vw, 42px); font-weight: 800; }
@@ -107,8 +114,9 @@
   .knob { position: absolute; left: 31px; top: 31px; width: 46px; height: 46px; border-radius: 50%; background: rgba(255, 244, 226, 0.8); }
   .tbtns { position: fixed; z-index: 5; right: calc(176px + var(--sr)); bottom: calc(18px + var(--sb)); display: flex; flex-direction: column; gap: 12px; }
   .tbtns button { width: 62px; height: 62px; padding: 0; font-size: 26px; background: var(--panel); }
-  .tbtns .needs { display: none; }
+  .tbtns .needs, .tbtns .needs-pong { display: none; }
   body.can-act .tbtns .needs { display: block; }
+  body.can-pong .tbtns .needs-pong { display: block; }
   body.touch #minimap { width: 128px; height: 128px; }
   body.touch #prompt { bottom: calc(160px + var(--sb)); }
   #buzz span { gap: 8px; }
@@ -146,11 +154,12 @@
 <div id="hud">
   <div id="clock" class="panel">☀️ <span>5:00 PM</span></div>
   <div id="topright">
+    <button class="panel" id="gameBtn" title="Game day (G)">🏈</button>
     <button class="panel" id="timeBtn" title="Skip ahead an hour (T)">⏩</button>
     <button class="panel" id="mapBtn" title="Map (M)">🗺️</button>
     <button class="panel" id="menuBtn" title="Settings (Esc)">⚙️</button>
   </div>
-  <div id="buzz" class="panel"><span><b>Buzz</b><em style="font-style:normal">hydrate at fountains 💧</em></span><div class="track"><i></i></div><div id="stats">🍺 0 · shotguns 0</div></div>
+  <div id="buzz" class="panel"><span><b>Buzz</b><em style="font-style:normal">hydrate at fountains 💧</em></span><div class="track"><i></i></div><div id="stats">🍺 0 · shotguns 0</div><div id="flagc">🏴‍☠️ 0/25 flags</div></div>
   <div id="banner"></div>
   <div id="toast" class="panel"></div>
   <div id="prompt" class="panel"></div>
@@ -160,6 +169,7 @@
   <div id="touch">
     <div class="stick"><div class="knob"></div></div>
     <div class="tbtns">
+      <button data-act="pong" class="needs-pong" title="Beer pong">🏓</button>
       <button data-act="shotgun" class="needs" title="Hold to shotgun">🍺</button>
       <button data-act="act" class="needs" title="Crack one / hydrate">🥤</button>
       <button data-act="jump" title="Jump">⤒</button>
@@ -169,6 +179,14 @@
 
 <div id="map"><div class="panel"><canvas></canvas><div class="hint">M or tap to close</div></div></div>
 
+<div id="pong"><div class="panel"><canvas width="560" height="420"></canvas><div class="msg"></div><button class="close">Leave the table</button></div></div>
+
+<div id="ach" class="sheet panel">
+  <h2>Achievements <span id="achCount" style="opacity:.6;font-size:16px"></span></h2>
+  <div id="achList"></div>
+  <button class="close primary" id="closeAch">Done</button>
+</div>
+
 <div id="settings" class="sheet panel">
   <h2>Settings</h2>
   <div class="row"><span>Quality</span><div class="seg" id="q"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
@@ -176,7 +194,9 @@
   <div class="row"><span>Invert look up/down</span><div class="seg" id="inv"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
   <div class="row"><span>Time of day</span><input type="range" id="hour" min="0" max="23.9" step="0.1" value="17"></div>
   <div class="row"><span>Clock speed</span><div class="seg" id="tspeed"><button data-v="0">Paused</button><button data-v="1">Chill</button><button data-v="4">Fast</button></div></div>
-  <div class="row"><span>Controls</span><span style="text-align:right;font-size:13px">WASD move · Shift sprint · Space jump<br>E crack / hydrate · hold Q shotgun · M map · T time</span></div>
+  <div class="row"><span>Sound</span><div class="seg" id="snd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+  <div class="row"><span>Controls</span><span style="text-align:right;font-size:13px">WASD move · Shift sprint · Space jump<br>E crack / hydrate / ride · hold Q shotgun<br>F beer pong · G game day · M map · T time</span></div>
+  <button class="close" id="achBtn">🏆 Achievements</button>
   <button class="close" id="title2">Back to title</button>
   <button class="close primary" id="closeSettings">Done</button>
 </div>

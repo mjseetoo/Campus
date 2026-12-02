@@ -191,6 +191,9 @@ export function buildStadium(world, collider) {
   fgeo.rotateY(ang); fgeo.translate(cx, 0.04, cz);
   const field = new THREE.Mesh(fgeo, litMaterial({ map: fieldTexture() }));
   field.receiveShadow = true; group.add(field);
+  // Turf under the whole bowl floor (sidelines and the curved south end).
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(68, 150).rotateX(-Math.PI / 2).rotateY(ang).translate(cx - lu.x * 4, 0.025, cz - lu.y * 4), litMaterial({ color: '#4d963d' }));
+  under.receiveShadow = true; group.add(under);
 
   // Bowl: stepped rows around a rounded rectangle, open at the north end (inferred).
   const HX = 33, HZ = 69, CR = 22, ROWS = 22, DEP = 1.8, RISE = 0.72, FRONT = 2.2;
@@ -282,7 +285,7 @@ export function buildStadium(world, collider) {
   // Footprint of the bowl (for skipping OSM buildings that overlap it).
   const foot = [];
   for (const [x, z, nx, nz] of loop) foot.push(...toW(x + nx * (oN + 2), z + nz * (oN + 2)));
-  return { group, pos: [cx, cz], north: toW(0, HZ + 30), foot, frame: { cx, cz, lu, su, HX, HZ, oN }, toW };
+  return { group, pos: [cx, cz], north: toW(0, HZ + 30), foot, frame: { cx, cz, lu, su, HX, HZ, oN }, toW, loop, rows: { ROWS, DEP, RISE, FRONT } };
 }
 
 export function stadiumSkipIds(world, stadium) {

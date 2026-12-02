@@ -20,6 +20,8 @@ export const U = {
   uNight: { value: 0 },
   uTime: { value: 0 },
   uNoise: { value: null },
+  uParty: { value: 0 },
+  uCheer: { value: 0 },
 };
 
 // ------------------------------------------------------------------ shared GLSL
@@ -107,12 +109,13 @@ export function litMaterial(opts = {}) {
   if (opts.instTint) defines.ITINT = 1;
   if (opts.emissiveNight) defines.EMIT = 1;
   if (opts.wind) defines.WIND = 1;
+  if (opts.bob) defines.BOB = 1;
   if (opts.map) { defines.MAP = 1; uniforms.uMap = { value: opts.map }; }
   const m = new THREE.ShaderMaterial({
     uniforms, defines, lights: true, side: opts.side ?? THREE.FrontSide,
     vertexShader: /* glsl */`
       ${SHADOW_VERT_PARS}
-      uniform float uTime;
+      uniform float uTime, uCheer;
       varying vec3 vWorld; varying vec3 vN; varying vec3 vCol;
       #ifdef VCOL
       attribute vec3 color;
@@ -133,6 +136,10 @@ export function litMaterial(opts = {}) {
         wp = instanceMatrix * wp;
         #endif
         wp = modelMatrix * wp;
+        #ifdef BOB
+        float ph = float(gl_InstanceID) * 1.731;
+        wp.y += abs(sin(uTime * (5.0 + mod(ph, 3.0)) + ph)) * (0.06 + 0.32 * uCheer);
+        #endif
         #ifdef WIND
         float sway = max(transformed.y - 2.0, 0.0) * 0.012;
         wp.x += sway * sin(uTime * 1.3 + wp.x * 0.05 + wp.z * 0.03);

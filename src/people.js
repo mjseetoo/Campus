@@ -48,7 +48,7 @@ export class Character {
     const hand = limb('armR', 0.27, 1.45, 0, 0, this.mats.shirt, this.mats.skin, 0.62, 0.052);
     this.can = M(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 10), this.mats.can, hand);
     this.can.position.set(0, -0.32, 0.04); this.can.visible = false;
-    this.phase = 0; this.drink = 0;
+    this.phase = 0; this.drink = 0; this.sit = false; this.highFive = 0;
   }
   setLook(look) {
     Object.assign(this.look, look);
@@ -76,6 +76,17 @@ export class Character {
     L.armR.piv.rotation.z = 0.08 + 0.25 * d;
     this.head.rotation.x = -0.45 * d;
     this.body.position.y = Math.abs(c) * 0.045 * amt + (speed < 0.1 ? Math.sin(t * 2) * 0.006 : 0);
+    // High five: right arm straight up.
+    this.highFive = Math.max(0, this.highFive - dt);
+    if (this.highFive > 0) { L.armR.piv.rotation.x = -3.0; L.armR.knee.rotation.x = -0.1; L.armR.piv.rotation.z = 0.15; }
+    // Seated (driving): thighs forward, shins down, hands on the wheel.
+    if (this.sit) {
+      L.legL.piv.rotation.x = L.legR.piv.rotation.x = -1.45;
+      L.legL.knee.rotation.x = L.legR.knee.rotation.x = 1.45;
+      L.armL.piv.rotation.x = -0.95; L.armL.knee.rotation.x = -0.5;
+      if (this.drink <= 0) { L.armR.piv.rotation.x = -0.95; L.armR.knee.rotation.x = -0.5; }
+      this.body.position.y = 0;
+    }
   }
 }
 
@@ -102,6 +113,10 @@ export class Crowd {
   constructor() {
     this.spots = []; this.group = new THREE.Group(); this.group.name = 'crowd';
   }
+  // A queue out of a door: n people from (x, z) along (dx, dz), all facing `face`.
+  addLine(x, z, dx, dz, n, face, seed = 0) {
+    for (let i = 0; i < n; i++) this.spots.push({ x: x + dx * i * 0.85, z: z + dz * i * 0.85, face: face + Math.sin(i * 2.1 + seed) * 0.4, ph: (seed * 7 + i * 1.9) % 6.28, v: (Math.floor(seed * 10) + i * 5) % 12 });
+  }
   add(x, z, n, seed = 0) {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + seed, r = 1.6 + ((seed * 7 + i * 3.1) % 1) * 1.2;
@@ -121,7 +136,7 @@ export class Crowd {
       this.group.add(im);
       return im;
     });
-    for (const s of this.spots) collider.addCircle(s.x, s.z, 0.3);
+    if (collider) for (const s of this.spots) collider.addCircle(s.x, s.z, 0.3);
     this.update(0, true);
   }
   update(t, force = false) {
@@ -138,4 +153,14 @@ export class Crowd {
       if (force) im.computeBoundingSphere();
     }
   }
+}
+
+// Stadium fans: a cheap body and head, tinted per instance; they bounce in the vertex shader.
+export function fanGeometry() {
+  const P = [];
+  const add = (geo, hex, y) => { geo.translate(0, y, 0); P.push(colored(geo, hex)); };
+  add(new THREE.CylinderGeometry(0.2, 0.18, 0.62, 6), '#ffffff', 0.95);
+  add(new THREE.IcosahedronGeometry(0.13, 0), '#d9a47c', 1.4);
+  add(new THREE.CylinderGeometry(0.06, 0.05, 0.55, 4).rotateZ(2.6), '#ffffff', 1.45);
+  return mergeGeometries(P.map((g) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); return g; }));
 }
