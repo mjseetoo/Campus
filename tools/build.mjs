@@ -38,7 +38,8 @@ html = html.replace('<script type="module" src="./src/main.js"></script>', `<scr
 if (!html.includes(jsName)) throw new Error('index.html: could not point at the bundle');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 fs.writeFileSync(path.join(dist, '.nojekyll'), '');
-if (process.env.CNAME) fs.writeFileSync(path.join(dist, 'CNAME'), process.env.CNAME.trim() + '\n');
+const cname = process.env.CNAME || (fs.existsSync(path.join(root, 'CNAME')) ? fs.readFileSync(path.join(root, 'CNAME'), 'utf8') : '');
+if (cname.trim()) fs.writeFileSync(path.join(dist, 'CNAME'), cname.trim() + '\n');
 
 // Guard: nothing local-only may ship.
 const files = [];

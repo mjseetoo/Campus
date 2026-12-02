@@ -47,8 +47,8 @@ npm run serve:dist & npm run check   # headless boot check: fails on any console
 ```
 
 `.github/workflows/deploy.yml` builds, runs the boot check and publishes to GitHub Pages on every push.
-One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. For a custom domain, add a
-repository variable `CNAME` (e.g. `ecusimulator.com`), set the same domain under Settings → Pages, and point the
+One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. The custom domain lives in the `CNAME` file
+(`ecusimulator.live`); set the same domain under Settings → Pages → Custom domain, and point the
 domain's DNS at GitHub Pages (`A` records to 185.199.108.153, .109.153, .110.153, .111.153 and a `www` `CNAME` to
 `mjseetoo.github.io`).
 
