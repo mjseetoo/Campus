@@ -78,7 +78,8 @@ export class Player {
     this.face = 0; this.camYaw = 0; this.camPitch = 0.22; this.dist = 4.6; this.speed = 0; this.t = 0;
     this.camPos = new THREE.Vector3(); this.wobble = 0; this.forceRun = 0;
   }
-  place(x, z, face = 0) { this.pos.set(x, 0, z); this.face = face; this.camYaw = face; this.vy = 0; }
+  // Teleports always land somewhere open, never inside a building, porch or prop.
+  place(x, z, face = 0) { const [fx, fz] = this.col.freeSpot(x, z); this.pos.set(fx, 0, fz); this.face = face; this.camYaw = face; this.vy = 0; }
   update(dt, input, camera, buzz = 0) {
     this.t += dt;
     this.camYaw -= input.look.x; this.camPitch = THREE.MathUtils.clamp(this.camPitch + input.look.y, -0.5, 1.25);
@@ -109,6 +110,7 @@ export class Player {
     this.vy -= 13 * dt; this.pos.y += this.vy * dt;
     if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; this.onGround = true; }
     this.col.resolve(this.pos, 0.34);
+    if (this.col.inside(this.pos.x, this.pos.z)) { const [fx, fz] = this.col.freeSpot(this.pos.x, this.pos.z); this.pos.x = fx; this.pos.z = fz; }
     this.pos.x = THREE.MathUtils.clamp(this.pos.x, this.b.x0 + 5, this.b.x1 - 5);
     this.pos.z = THREE.MathUtils.clamp(this.pos.z, this.b.z0 + 5, this.b.z1 - 5);
     const moved = Math.hypot(this.pos.x - x0, this.pos.z - z0);

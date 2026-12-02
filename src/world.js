@@ -155,7 +155,7 @@ export function makeGround(world, ground) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
-  mesh.name = 'ground';
+  mesh.name = 'ground'; mesh.renderOrder = -5;
   return mesh;
 }
 
@@ -378,7 +378,7 @@ function roadIndex(world) {
             const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
             let t = ((x - ax) * dx + (z - az) * dz) / L2; t = Math.max(0, Math.min(1, t));
             const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
-            if (!best || d < best.d) best = { d, px, pz, w };
+            if (!best || d < best.d) { const L = Math.sqrt(L2); best = { d, px, pz, w, ux: dx / L, uz: dz / L }; }
           }
     return best;
   };
@@ -925,8 +925,23 @@ export function paintLightMap(world, groundMesh, lights) {
 // Ribbons with miter joins and round end caps; u runs across (-1..1), v along (metres). Parking lots too.
 export function buildRoads(world, places = null) {
   const onCampus = (x, z) => { const p = places && places.at(x, z, 0); return !!(p && /ECU|East Carolina/.test(p.name)); };
-  const pos = [], uv = [], info = [];   // info: kind (0 road, 1 walk, 2 sidewalk, 3 parking), width
-  const push = (x, y, z, u, v, k, w) => { pos.push(x, y, z); uv.push(u, v); info.push(k, w); };
+  // info: kind (0 road, 1 walk, 2 sidewalk, 3 parking, 4 brick walk, 5 plaza, 6 crosswalk), width,
+  // and the distance along the road of the junctions before/after this segment (markings stop there).
+  // Layers are drawn in order without depth writes, so overlapping pieces never z-fight (that showed as white
+  // speckle where roads overlap at junctions): parking, roads, walks, crosswalks, plazas.
+  const layers = [0, 1, 2, 3, 4].map(() => ({ pos: [], uv: [], info: [] }));
+  const layerOf = (k) => { const b = k % 10; return b === 3 ? 0 : b === 0 ? 1 : b === 6 ? 3 : b === 5 ? 4 : 2; };
+  let J0 = -1e6, J1 = 1e6;
+  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y, z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
+  // Junctions: road vertices shared by two or more roads (OSM roads share nodes where they meet).
+  const jkey = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
+  const jcount = new Map();
+  for (const r of world.roads) {
+    if (r.k !== 'road') continue;
+    const seen = new Set();
+    for (let i = 0; i < r.pts.length; i += 2) { const kk = jkey(r.pts[i], r.pts[i + 1]); if (!seen.has(kk)) { seen.add(kk); jcount.set(kk, (jcount.get(kk) || 0) + 1); } }
+  }
+  const nearRoad = roadIndex(world);
   world.roads.forEach((r, ri) => {
     const p = r.pts, n = p.length / 2;
     if (n < 2) return;
@@ -934,28 +949,49 @@ export function buildRoads(world, places = null) {
     // Campus walks and sidewalks are red brick pavers; elsewhere concrete.
     const k = r.k === 'road' ? 0 : onCampus(p[2 * mi], p[2 * mi + 1]) ? 4 : r.k === 'side' ? 2 : 1;
     const hw = r.w / 2;
-    const y = (k === 0 ? 0.03 : 0.055) + (ri % 9) * 0.0015;
-    const L = [], R = [], V = [0];
-    for (let i = 0; i < n; i++) {
-      const x = p[2 * i], z = p[2 * i + 1];
-      if (i) V.push(V[i - 1] + Math.hypot(x - p[2 * i - 2], z - p[2 * i - 1]));
-      let nx = 0, nz = 0;
-      for (const j of [i - 1, i]) {
-        if (j < 0 || j >= n - 1) continue;
-        const dx = p[2 * j + 2] - p[2 * j], dz = p[2 * j + 3] - p[2 * j + 1], l = Math.hypot(dx, dz) || 1;
-        nx += -dz / l; nz += dx / l;
-      }
-      const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
-      // Miter length, limited so sharp corners do not spike.
-      let m = 1;
-      if (i > 0 && i < n - 1) { const dx = p[2 * i + 2] - p[2 * i], dz = p[2 * i + 3] - p[2 * i + 1], l = Math.hypot(dx, dz) || 1; m = 1 / Math.max(0.5, Math.abs(nx * -dz / l + nz * dx / l)); }
-      L.push([x + nx * hw * m, z + nz * hw * m]); R.push([x - nx * hw * m, z - nz * hw * m]);
-    }
+    // Every road gets its own height so overlapping roads at a junction never z-fight (that flickered
+    // as white speckle); walks sit above all roads, crosswalks above walks.
+    const y = k === 0 ? 0.02 + (ri % 60) * 0.0004 : 0.05 + (ri % 9) * 0.0015;
+    // Each segment is its own straight strip (no mitred corners: sharp mitres folded over and squeezed the
+    // lane markings into speckle); bends get a round plain join instead.
+    const V = [0];
+    for (let i = 1; i < n; i++) V.push(V[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]));
+    const L = [], R = [], L2 = [], R2 = [];
     for (let i = 0; i < n - 1; i++) {
-      const a = L[i], b = R[i], c = L[i + 1], d = R[i + 1];
-      push(a[0], y, a[1], -1, V[i], k, r.w); push(d[0], y, d[1], 1, V[i + 1], k, r.w); push(b[0], y, b[1], 1, V[i], k, r.w);
-      push(a[0], y, a[1], -1, V[i], k, r.w); push(c[0], y, c[1], -1, V[i + 1], k, r.w); push(d[0], y, d[1], 1, V[i + 1], k, r.w);
+      const dx = p[2 * i + 2] - p[2 * i], dz = p[2 * i + 3] - p[2 * i + 1], l = Math.hypot(dx, dz) || 1, nx = -dz / l * hw, nz = dx / l * hw;
+      L.push([p[2 * i] + nx, p[2 * i + 1] + nz]); R.push([p[2 * i] - nx, p[2 * i + 1] - nz]);
+      L2.push([p[2 * i + 2] + nx, p[2 * i + 3] + nz]); R2.push([p[2 * i + 2] - nx, p[2 * i + 3] - nz]);
     }
+    for (let i = 1; i < n - 1; i++) {
+      const ax = p[2 * i] - p[2 * i - 2], az = p[2 * i + 1] - p[2 * i - 1], bx = p[2 * i + 2] - p[2 * i], bz = p[2 * i + 3] - p[2 * i + 1];
+      const c = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
+      if (c > 0.995) continue;                       // nearly straight: the strips already meet
+      const cx = p[2 * i], cz = p[2 * i + 1], S = 10;
+      for (let s2 = 0; s2 < S; s2++) {
+        const a0 = s2 / S * Math.PI * 2, a1 = (s2 + 1) / S * Math.PI * 2;
+        push(cx, y - 0.0005, cz, 0, V[i], k + 10, r.w);
+        push(cx + Math.cos(a1) * hw, y - 0.0005, cz + Math.sin(a1) * hw, 1, V[i], k + 10, r.w);
+        push(cx + Math.cos(a0) * hw, y - 0.0005, cz + Math.sin(a0) * hw, 1, V[i], k + 10, r.w);
+      }
+    }
+    const isJ = (i) => k === 0 && (jcount.get(jkey(p[2 * i], p[2 * i + 1])) || 0) >= 2;
+    for (let i = 0; i < n - 1; i++) {
+      const a = L[i], b = R[i], c = L2[i], d = R2[i];
+      J0 = -1e6; J1 = 1e6;
+      for (let j = i; j >= 0; j--) if (isJ(j)) { J0 = V[j]; break; }
+      for (let j = i + 1; j < n; j++) if (isJ(j)) { J1 = V[j]; break; }
+      // A walk segment lying across a road is a crosswalk, drawn as zebra stripes on asphalt.
+      // Only a short piece that runs across the road counts (not a sidewalk mapped close to it).
+      let ks = k, ys = y;
+      if (k !== 0) {
+        const sx = p[2 * i + 2] - p[2 * i], sz = p[2 * i + 3] - p[2 * i + 1], sl = Math.hypot(sx, sz) || 1;
+        const nr = nearRoad((p[2 * i] + p[2 * i + 2]) / 2, (p[2 * i + 1] + p[2 * i + 3]) / 2);
+        if (nr && nr.d < nr.w / 2 - 0.2 && sl < nr.w + 8 && Math.abs((sx * nr.ux + sz * nr.uz) / sl) < 0.5) { ks = 6; ys = 0.066 + ((ri * 7 + i) % 40) * 0.0004; }
+      }
+      push(a[0], ys, a[1], -1, V[i], ks, r.w); push(d[0], ys, d[1], 1, V[i + 1], ks, r.w); push(b[0], ys, b[1], 1, V[i], ks, r.w);
+      push(a[0], ys, a[1], -1, V[i], ks, r.w); push(c[0], ys, c[1], -1, V[i + 1], ks, r.w); push(d[0], ys, d[1], 1, V[i + 1], ks, r.w);
+    }
+    J0 = -1e6; J1 = 1e6;
     // Round caps fill the gaps at junctions.
     for (const i of [0, n - 1]) {
       const cx = p[2 * i], cz = p[2 * i + 1], S = 10;
@@ -981,18 +1017,19 @@ export function buildRoads(world, places = null) {
       for (const P of cr < 0 ? [A, B, Cc] : [A, Cc, B]) plaza ? push(P.x, 0.05, P.y, P.x, P.y, 5, 2) : push(P.x, 0.025, P.y, 0, 0, 3, 0);
     }
   }
+  const pos = layers.flatMap((l) => l.pos), uv = layers.flatMap((l) => l.uv), info = layers.flatMap((l) => l.info);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aUV', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 2));
+  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 4));
   g.computeBoundingSphere();
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.lights]);
   Object.assign(uniforms, U);
   const mat = new THREE.ShaderMaterial({
-    uniforms, lights: true, side: THREE.DoubleSide,
+    uniforms, lights: true, side: THREE.DoubleSide, depthWrite: false,
     vertexShader: `${SHADOW_VERT_PARS}
-      attribute vec2 aUV; attribute vec2 aInfo;
-      varying vec3 vWorld; varying vec2 vUV; varying vec2 vInfo;
+      attribute vec2 aUV; attribute vec4 aInfo;
+      varying vec3 vWorld; varying vec2 vUV; varying vec4 vInfo;
       void main() {
         vec3 objectNormal = vec3(0.0, 1.0, 0.0);
         ${SHADOW_VERT_MAIN.replace('#include <beginnormal_vertex>', '')}
@@ -1001,9 +1038,14 @@ export function buildRoads(world, places = null) {
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: `${SHADOW_FRAG_PARS}${GLSL_COMMON}
-      varying vec3 vWorld; varying vec2 vUV; varying vec2 vInfo;
+      varying vec3 vWorld; varying vec2 vUV; varying vec4 vInfo;
       void main() {
-        float k = vInfo.x, cap = step(9.5, k); k = mod(k, 10.0);
+        // Caps store kind + 10; subtract and round (mod() can return 9.9999 for 10.0 on some GPUs,
+        // which drew road caps as crosswalk stripes: the white discs at junctions).
+        float k = vInfo.x, cap = step(9.5, k); k = floor(k - 10.0 * cap + 0.5);
+        // Inside a junction the road is plain asphalt: no kerb stripes or lane lines from either road.
+        float dj = min(vUV.y - vInfo.z, vInfo.w - vUV.y);
+        float inJ = 1.0 - step(vInfo.y * 0.5 + 2.5, dj);
         float w = vInfo.y, u = vUV.x, v = vUV.y, au = abs(u);
         float n1 = noiseAt(vWorld.xz * 0.37), n2 = noiseAt(vWorld.xz * 1.9);
         vec3 alb;
@@ -1011,7 +1053,7 @@ export function buildRoads(world, places = null) {
           // Asphalt: speckle, darker wheel tracks, a pale kerb, white edge lines and a dashed centre line.
           alb = vec3(0.105, 0.098, 0.095) * (0.85 + 0.25 * n1 + 0.12 * n2);
           alb *= 1.0 - 0.08 * smoothstep(0.25, 0.0, abs(au - 0.5)) * (1.0 - cap);
-          if (cap < 0.5) {
+          if (cap < 0.5 && inJ < 0.5) {
             float px = 1.0 / max(w * 0.5, 0.5);                 // metres -> u units
             if (au > 1.0 - 0.25 * px) alb = vec3(0.55, 0.52, 0.47);
             if (w >= 9.0 && au > 1.0 - 0.75 * px && au < 1.0 - 0.6 * px) alb = vec3(0.8);
@@ -1028,6 +1070,10 @@ export function buildRoads(world, places = null) {
             if (fract(v / 1.6) < 0.025) alb *= 0.78;
             if (au > 1.0 - 0.12 * px) alb *= 0.8;
           }
+        } else if (k > 5.5) {
+          // Crosswalk: white zebra bars across the walk, on asphalt.
+          alb = vec3(0.105, 0.098, 0.095) * (0.85 + 0.25 * n1 + 0.12 * n2);
+          if (fract(v / 0.9) < 0.5 && au < 0.92) alb = vec3(0.8, 0.8, 0.78) * (0.92 + 0.1 * n2);
         } else if (k > 3.5) {
           // Red brick pavers in running bond, with a soldier course along each edge.
           float um = u * w * 0.5, fw = fwidth(v) * 6.0;
@@ -1050,6 +1096,6 @@ export function buildRoads(world, places = null) {
       }`,
   });
   const mesh = new THREE.Mesh(g, mat);
-  mesh.receiveShadow = true; mesh.name = 'roads';
+  mesh.receiveShadow = true; mesh.name = 'roads'; mesh.renderOrder = -4;   // right after the ground (-5)
   return mesh;
 }
