@@ -1,0 +1,5 @@
+#!/bin/sh
+# One bake-time Overpass request for the ECU main campus + stadium. Cached to data/osm.json.
+S=35.5925; W=-77.3770; N=35.6130; E=-77.3540
+Q="[out:json][timeout:180];(way[\"building\"]($S,$W,$N,$E);relation[\"building\"]($S,$W,$N,$E);way[\"highway\"]($S,$W,$N,$E);way[\"landuse\"~\"grass|meadow|forest|recreation_ground|village_green\"]($S,$W,$N,$E);way[\"leisure\"~\"park|garden|pitch|track|stadium|playground\"]($S,$W,$N,$E);relation[\"leisure\"~\"park|garden|stadium\"]($S,$W,$N,$E);way[\"natural\"~\"wood|scrub|water|grassland|sand\"]($S,$W,$N,$E);relation[\"natural\"~\"wood|water\"]($S,$W,$N,$E);way[\"waterway\"]($S,$W,$N,$E);way[\"amenity\"~\"parking|university|college|fountain\"]($S,$W,$N,$E);relation[\"amenity\"~\"university|college\"]($S,$W,$N,$E);node[\"natural\"=\"tree\"]($S,$W,$N,$E);node[\"amenity\"~\"fountain|bench\"]($S,$W,$N,$E);node[\"highway\"=\"street_lamp\"]($S,$W,$N,$E);way[\"man_made\"]($S,$W,$N,$E););out body;>;out skel qt;"
+curl -sS --retry 3 -A "campus-sim-bake/1.0" --data-urlencode "data=$Q" https://overpass-api.de/api/interpreter -o data/osm.json
