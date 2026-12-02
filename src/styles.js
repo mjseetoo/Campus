@@ -1,0 +1,259 @@
+// Per-building styles for the named campus buildings, researched from photos where available (Wikimedia
+// Commons: Student Center, Joyner Library and clock tower, Jarvis Hall, Howell Science, College Hill dorms,
+// campus streets). Buildings without a photo get the style of their era; see DESIGN.md for what was seen.
+import * as THREE from 'three';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
+import { litMaterial, U } from './env.js';
+import { colored, PALETTE, ringCentroid, obbOf } from './world.js';
+import { nearestRoad, clean } from './tailgate.js';
+
+// Facade kinds understood by the facade shader.
+export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12 };
+
+const C = {
+  historic: { wall: '#b04e36', trim: '#efe3c8', roof: '#b35a3c', roofType: 'tile' },
+  striped: { wall: '#8e3b2d', trim: '#eadcbf', roof: '#7d756e' },
+  mid: { wall: '#9f4a37', trim: '#d8d1c1', roof: '#8c837c' },
+  curtain: { wall: '#a24a35', trim: '#e9e4da', roof: '#8c8680' },
+  panel: { wall: '#cdb894', trim: '#f4f0e8', roof: '#8c8680' },
+  hill: { wall: '#b05a40', trim: '#efe6d6', roof: '#6f747a', roofType: 'metal' },
+  tower: { wall: '#d6ccb6', trim: '#eee8db', roof: '#8c8680' },
+};
+
+// [name pattern, style, overrides]
+const TABLE = [
+  [/^Student Center$/, 'panel', { h: 15, special: 'studentCenter' }],
+  [/Joyner Library/, 'striped', { h: 21, special: 'joyner' }],
+  [/Joyner East/, 'striped', { h: 15 }],
+  [/Todd Dining Hall/, 'curtain', { h: 11, special: 'dining' }],
+  [/West End Dining Hall/, 'curtain', { h: 10, special: 'dining' }],
+  [/^(Jarvis|Fleming|Cotten|Ragsdale|Graham|Spilman|Whichard|Wright Annex|Mamie Jenkins|Old Cafeteria|Erwin|Austin|Redditt|Bloxton)/, 'historic', {}],
+  [/^(Whichard Annex|Rawl Annex)/, 'historic', { h: 9 }],
+  [/Life Sciences|Science and Technology|Eakin|Ballard/, 'curtain', {}],
+  [/College Hill Suites|Legacy Residence|Tyler Residence/, 'hill', {}],
+  [/^(Clement|Greene) Residence/, 'tower', {}],
+  [/Howell|Brewster|^Rawl Building|^Bate|Flanagan|Speight|Christianbury|Minges|Jenkins Fine Arts|Messick|Rivers|Fletcher Music|Mendenhall|Croatan|Student Health|Building 43|Murphy|Ward Sports|Garrett|Fletcher Residence|White Residence|Umstead|Slay|Jones Residence|Scott Residence|Parking|Police|Career/, 'mid', {}],
+];
+
+export function styleFor(b) {
+  if (!b.name || (b.cls !== 0 && b.cls !== 3)) return null;
+  for (const [re, s, o] of TABLE) if (re.test(b.name)) return { style: s, kind: KIND[s], ...C[s], ...o };
+  return null;
+}
+
+// Map of building id -> style, applied before the buildings are batched.
+export function campusStyles(world) {
+  const m = new Map();
+  for (const b of world.buildings) { const s = styleFor(b); if (s) { m.set(b.id, s); if (s.h) b.h = s.h; } }
+  return m;
+}
+
+// The wall of a footprint that faces its nearest street or path (for entrances, signs and canopies).
+export function frontEdge(world, b, test = () => true) {
+  const [cx, cz] = ringCentroid(b.ring);
+  const rd = nearestRoad(world, cx, cz, test);
+  const r = b.ring, n = r.length / 2;
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ax = r[2 * i], az = r[2 * i + 1], bx = r[2 * j], bz = r[2 * j + 1], L = Math.hypot(bx - ax, bz - az);
+    if (L < 6) continue;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    let nx = (bz - az) / L, nz = -(bx - ax) / L;
+    if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }
+    const d = rd ? Math.hypot(mx - rd.px, mz - rd.pz) - L * 0.15 : -L;
+    if (!best || d < best.d) best = { d, ax, az, bx, bz, mx, mz, nx, nz, L, tx: -nz, tz: nx };
+  }
+  return best;
+}
+
+// ------------------------------------------------------------------ name signs (monument signs out front)
+function signAtlas(names) {
+  const cols = 4, rows = Math.ceil(names.length / cols), cw = 512, ch = 112;
+  const cv = document.createElement('canvas'); cv.width = cols * cw; cv.height = THREE.MathUtils.ceilPowerOfTwo(rows * ch);
+  const g = cv.getContext('2d');
+  names.forEach((n, i) => {
+    const x = (i % cols) * cw, y = Math.floor(i / cols) * ch;
+    g.fillStyle = '#f2ead8'; g.fillRect(x, y, cw, ch);
+    g.fillStyle = PALETTE.purple; g.fillRect(x, y + ch - 14, cw, 14);
+    g.fillStyle = '#2a1d3a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let size = 46; g.font = `600 ${size}px Georgia, "Times New Roman", serif`;
+    while (g.measureText(n).width > cw - 40 && size > 18) { size -= 2; g.font = `600 ${size}px Georgia, "Times New Roman", serif`; }
+    g.fillText(n, x + cw / 2, y + ch / 2 - 6);
+  });
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return { tex: t, cols, rows, cw, ch, W: cv.width, H: cv.height };
+}
+
+export function buildSigns(world, styles, collider) {
+  const named = world.buildings.filter((b) => b.name && (styles.has(b.id) || b.cls === 0 || b.cls === 3) && !/Parking|Building 43/.test(b.name));
+  const names = [...new Set(named.map((b) => b.name.replace('Christianbury', 'Christenbury').replace('Colliseum', 'Coliseum')))];
+  const at = signAtlas(names);
+  const base = [], face = [], uvs = [];
+  for (const b of named) {
+    const e = frontEdge(world, b); if (!e) continue;
+    const nm = b.name.replace('Christianbury', 'Christenbury').replace('Colliseum', 'Coliseum');
+    const i = names.indexOf(nm);
+    const x = e.mx + e.nx * 5.5, z = e.mz + e.nz * 5.5, ry = Math.atan2(e.nx, e.nz);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1));
+    base.push(clean(colored(new THREE.BoxGeometry(2.9, 1.05, 0.4).translate(0, 0.52, 0), '#a24a35')).applyMatrix4(m));
+    base.push(clean(colored(new THREE.BoxGeometry(3.05, 0.1, 0.5).translate(0, 1.1, 0), '#e9e1cf')).applyMatrix4(m));
+    const u0 = (i % at.cols) * at.cw / at.W, u1 = u0 + at.cw / at.W, v1 = 1 - Math.floor(i / at.cols) * at.ch / at.H, v0 = v1 - at.ch / at.H;
+    for (const s of [1, -1]) {
+      const pl = new THREE.PlaneGeometry(2.6, 0.57); pl.translate(0, 0.55, 0.205); if (s < 0) pl.rotateY(Math.PI);
+      const uv = pl.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) ? u1 : u0, uv.getY(k) ? v1 : v0);
+      face.push(pl.applyMatrix4(m));
+    }
+    collider.addCircle(x, z, 1.3);
+  }
+  const group = new THREE.Group(); group.name = 'signs';
+  if (base.length) { const mb = new THREE.Mesh(mergeGeometries(base), litMaterial({ vertexColors: true })); mb.castShadow = mb.receiveShadow = true; group.add(mb); }
+  if (face.length) { const mf = new THREE.Mesh(mergeGeometries(face.map((g) => { g.deleteAttribute('normal'); g.computeVertexNormals(); return g; })), litMaterial({ map: at.tex })); group.add(mf); }
+  return group;
+}
+
+// ------------------------------------------------------------------ signature pieces
+function textTexture(text, w = 1024, h = 160, fg = '#f4f0e8', bg = null, font = '700 104px "Arial Black", Arial, sans-serif') {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
+  g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let s = 104; while (g.measureText(text).width > w - 30 && s > 30) { s -= 4; g.font = font.replace(/\d+px/, `${s}px`); }
+  g.fillText(text, w / 2, h / 2 + 4);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+function lettering(text, e, y, width, height, opts = {}) {
+  const tex = textTexture(text, 1024, Math.round(1024 * height / width), opts.fg, opts.bg);
+  const mat = litMaterial({ map: tex, side: THREE.DoubleSide, emissiveNight: !!opts.glow });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+  m.position.set(e.mx + e.nx * (opts.out ?? 0.15), y, e.mz + e.nz * (opts.out ?? 0.15));
+  m.rotation.y = Math.atan2(e.nx, e.nz);
+  return m;
+}
+
+// Main Campus Student Center: a long white canopy roof with a wood soffit on brick piers and angled white
+// struts over the glass hall, and the big cream ECU letters out front (from the Commons photo).
+function studentCenter(world, b, s, collider) {
+  const g = new THREE.Group();
+  const e = frontEdge(world, b); if (!e) return g;
+  const len = Math.min(e.L * 0.75, 70), dep = 16, H = s.h + 2.2;
+  const P = [], W = [];
+  const at = (geo, along, out, y) => { geo.rotateY(Math.atan2(e.nx, e.nz)); geo.translate(e.mx + e.tx * along + e.nx * out, y, e.mz + e.tz * along + e.nz * out); return geo; };
+  P.push(colored(at(new THREE.BoxGeometry(len, 0.7, dep), 0, dep / 2 - 6, H + 0.35), '#f6f4ef'));
+  P.push(colored(at(new THREE.BoxGeometry(len - 0.6, 0.12, dep - 0.6), 0, dep / 2 - 6, H - 0.05), '#9b5a33'));   // wood soffit
+  const piers = Math.max(3, Math.round(len / 13));
+  for (let i = 0; i < piers; i++) {
+    const along = -len / 2 + 4 + i * (len - 8) / (piers - 1);
+    P.push(colored(at(new THREE.BoxGeometry(1.4, 7.5, 1.4), along, 6, 3.75), '#a1412e'));
+    // White struts fanning up from the pier tops to the canopy.
+    for (const [dx, dz] of [[-2.2, -2.5], [2.2, -2.5], [0, 3.5]]) {
+      const a = new THREE.Vector3(0, 7.5, 0), bb = new THREE.Vector3(dx, H - 0.1, dz);
+      const L = a.distanceTo(bb), c = new THREE.CylinderGeometry(0.09, 0.09, L, 6);
+      c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), bb.clone().sub(a).normalize()));
+      const mid = a.clone().add(bb).multiplyScalar(0.5);
+      c.translate(mid.x, mid.y, mid.z);
+      P.push(colored(at(c, along, 6, 0), '#f1efe9'));
+    }
+    collider.addCircle(...(() => { const x = e.mx + e.tx * along + e.nx * 6, z = e.mz + e.tz * along + e.nz * 6; return [x, z]; })(), 1.0);
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+  // Big ECU letters on the lawn in front.
+  const L = [];
+  const cream = '#e6dcc4', y0 = 0.3, out = 18, h = 3.0;
+  const box = (w, hh, d, along, yy) => L.push(colored(at(new THREE.BoxGeometry(w, hh, d), along, out, yy), cream));
+  box(0.5, h, 0.6, -5.2, y0 + h / 2); for (const yy of [y0 + 0.25, y0 + h / 2, y0 + h - 0.25]) box(1.7, 0.5, 0.6, -4.6, yy);
+  const cArc = new THREE.TorusGeometry(1.25, 0.27, 6, 14, Math.PI * 1.45); cArc.rotateZ(Math.PI * 0.27); cArc.scale(1, 1.2, 1); cArc.rotateY(0);
+  L.push(colored(at(cArc, 0, out, y0 + h / 2), cream));
+  const uArc = new THREE.TorusGeometry(0.95, 0.27, 6, 12, Math.PI); uArc.rotateZ(Math.PI);
+  L.push(colored(at(uArc, 4.4, out, y0 + 1.25), cream));
+  box(0.54, h - 1.25, 0.6, 3.45, y0 + 1.25 + (h - 1.25) / 2); box(0.54, h - 1.25, 0.6, 5.35, y0 + 1.25 + (h - 1.25) / 2);
+  box(12.5, 0.3, 1.2, 0, 0.15);
+  const lm = new THREE.Mesh(mergeGeometries(L.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  lm.castShadow = lm.receiveShadow = true; g.add(lm);
+  for (const along of [-4.6, 0, 4.4]) collider.addCircle(e.mx + e.tx * along + e.nx * out, e.mz + e.tz * along + e.nz * out, 1.5);
+  g.add(lettering('STUDENT CENTER', e, s.h - 2.5, Math.min(18, e.L * 0.4), 1.4, { out: 0.2, fg: '#3a2552', bg: '#cdb894' }));
+  return g;
+}
+
+// Joyner Library clock tower (red brick with cream bands, a glass slot, round clock faces and a glass
+// pyramid lantern) and its round brick plaza with the fountain jets, from the Commons photos.
+function joyner(world, b, s, collider) {
+  const g = new THREE.Group();
+  const e = frontEdge(world, b, (r) => r.k !== 'road'); if (!e) return g;
+  const tx = e.mx + e.nx * 5 + e.tx * (e.L * 0.25), tz = e.mz + e.nz * 5 + e.tz * (e.L * 0.25);
+  const ry = Math.atan2(e.nx, e.nz);
+  const P = [];
+  const T = 6.4, H = 30;
+  for (let y = 0; y < H; y += 1.8) {
+    P.push(colored(new THREE.BoxGeometry(T, 1.45, T).translate(0, y + 0.72, 0), '#8e3b2d'));
+    P.push(colored(new THREE.BoxGeometry(T + 0.12, 0.35, T + 0.12).translate(0, y + 1.62, 0), '#eadcbf'));
+  }
+  P.push(colored(new THREE.BoxGeometry(T + 0.3, 1.2, T + 0.3).translate(0, 0.6, 0), '#e6d8bb'));
+  for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const slot = new THREE.BoxGeometry(1.5, 14, 0.2).translate(0, 17, T / 2 + 0.06); slot.rotateY(r); P.push(colored(slot, '#4c5a68'));
+  }
+  P.push(colored(new THREE.BoxGeometry(T + 0.6, 0.6, T + 0.6).translate(0, H + 0.3, 0), '#eadcbf'));
+  const lantern = new THREE.BoxGeometry(T - 0.4, 2.6, T - 0.4).translate(0, H + 1.9, 0); P.push(colored(lantern, '#a9c4c9'));
+  const pyr = new THREE.ConeGeometry((T - 0.2) * 0.72, 2.6, 4).rotateY(Math.PI / 4).translate(0, H + 4.5, 0); P.push(colored(pyr, '#b9d2d6'));
+  const tower = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  tower.position.set(tx, 0, tz); tower.rotation.y = ry; tower.castShadow = tower.receiveShadow = true; g.add(tower);
+  // Clock faces (big round one low, small ones in the lantern).
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d');
+  c.fillStyle = '#f4f2ec'; c.beginPath(); c.arc(128, 128, 124, 0, 6.3); c.fill(); c.strokeStyle = '#6f7378'; c.lineWidth = 10; c.stroke();
+  c.fillStyle = '#3d4248'; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; c.save(); c.translate(128 + Math.sin(a) * 96, 128 - Math.cos(a) * 96); c.rotate(a); c.fillRect(-6, -14, 12, 28); c.restore(); }
+  c.strokeStyle = '#2a2e33'; c.lineCap = 'round'; c.lineWidth = 10; c.beginPath(); c.moveTo(128, 128); c.lineTo(128 + 50, 128 - 20); c.stroke(); c.lineWidth = 7; c.beginPath(); c.moveTo(128, 128); c.lineTo(128 - 10, 128 - 85); c.stroke();
+  const ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace;
+  const cmat = litMaterial({ map: ct, emissiveNight: true });
+  for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    for (const [y, rad] of [[8.2, 2.3], [H + 1.9, 1.05]]) {
+      const f = new THREE.Mesh(new THREE.CircleGeometry(rad, 24), cmat);
+      f.position.set(Math.sin(r) * (T / 2 + 0.08 - (y > H ? 0.25 : 0)), y, Math.cos(r) * (T / 2 + 0.08 - (y > H ? 0.25 : 0))); f.rotation.y = r;
+      tower.add(f);
+    }
+  }
+  collider.addCircle(tx, tz, T * 0.75);
+  // Round brick plaza with concentric cream rings, centred in front of the tower.
+  const px = tx + e.nx * 22, pz = tz + e.nz * 22;
+  const plaza = [];
+  for (const [r0, r1, col, y] of [[0, 19, '#93432f', 0.06], [10.5, 11.6, '#e5dcc8', 0.065], [17.6, 19, '#e5dcc8', 0.065], [0, 5.5, '#8a3d2b', 0.068]]) {
+    const ring = new THREE.RingGeometry(Math.max(r0, 0.001), r1, 48).rotateX(-Math.PI / 2); ring.translate(px, y, pz); plaza.push(colored(ring, col));
+  }
+  const pm = new THREE.Mesh(mergeGeometries(plaza.map((q) => { q = q.index ? q.toNonIndexed() : q; q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  pm.receiveShadow = true; g.add(pm);
+  const jets = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.6, 1.6, 10, 1, true).translate(0, 0.8, 0), new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.4, depthWrite: false }));
+  jets.position.set(px, 0.06, pz); g.add(jets);
+  g.userData.update = (t) => { jets.scale.y = 0.85 + 0.2 * Math.sin(t * 7); };
+  g.add(lettering('J. Y. JOYNER LIBRARY', e, s.h - 3, Math.min(16, e.L * 0.35), 1.2, { out: 0.2, fg: '#3b2a2a', bg: '#eadcbf' }));
+  return g;
+}
+
+// Dining halls: a glass front under a white canopy edge, with the hall's name in big letters.
+function dining(world, b, s, collider) {
+  const g = new THREE.Group();
+  const e = frontEdge(world, b); if (!e) return g;
+  const len = Math.min(e.L * 0.7, 40);
+  const P = [];
+  const at = (geo, along, out, y) => { geo.rotateY(Math.atan2(e.nx, e.nz)); geo.translate(e.mx + e.tx * along + e.nx * out, y, e.mz + e.tz * along + e.nz * out); return geo; };
+  P.push(colored(at(new THREE.BoxGeometry(len, 0.45, 4.5), 0, 2.25, 4.6), '#f4f2ec'));
+  P.push(colored(at(new THREE.BoxGeometry(len - 0.3, 0.08, 4.2), 0, 2.25, 4.35), '#9b5a33'));
+  for (const along of [-len / 2 + 1, len / 2 - 1]) { P.push(colored(at(new THREE.CylinderGeometry(0.16, 0.16, 4.4, 8), along, 4.2, 2.2), '#f1efe9')); collider.addCircle(e.mx + e.tx * along + e.nx * 4.2, e.mz + e.tz * along + e.nz * 4.2, 0.4); }
+  const mesh = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+  g.add(lettering(b.name.toUpperCase(), e, s.h - 1.8, Math.min(20, e.L * 0.6), 1.3, { out: 0.2, fg: '#3a2552', bg: '#e9e4da' }));
+  return g;
+}
+
+export function buildSpecials(world, styles, collider) {
+  const group = new THREE.Group(); group.name = 'specials';
+  const updates = [];
+  for (const b of world.buildings) {
+    const s = styles.get(b.id); if (!s || !s.special) continue;
+    const fn = { studentCenter, joyner, dining }[s.special];
+    const g = fn(world, b, s, collider);
+    group.add(g); if (g.userData.update) updates.push(g.userData.update);
+  }
+  group.userData.update = (t) => updates.forEach((u) => u(t));
+  return group;
+}

@@ -84,3 +84,18 @@ Desktop (mouse + keyboard) and phones (touch stick, drag to look, buttons), port
 
 © OpenStreetMap contributors (ODbL). Unofficial fan project; not affiliated with or endorsed by East Carolina
 University. No official seal or logos.
+
+## Reference photos (Wikimedia Commons, viewed for modelling; not shipped)
+
+| Photo | What it changed |
+|---|---|
+| ECU Student Center.jpg | Tan cast-stone panel walls over a glass ground floor, red brick piers, long white canopy with wood soffit on angled white struts, cream "ECU" letters out front |
+| Joyner Library.jpg, Joyner-Library-Clock-Tower.jpg | Red brick with cream horizontal bands; striped clock tower with glass slot, round clock face and glass pyramid lantern; round brick plaza with fountain jets |
+| Jarvis Hall at ECU.png | Historic core style: red brick, red clay-tile hip roofs, cream stone sills/lintels and water table, white 6-over-6 sash windows |
+| ECU (3694218247).jpg | The Cupola rebuilt: light grey cast stone on the ground, eight round arches on pilastered piers, heavy cornice, ribbed lead-grey dome, pointed finial |
+| ECU - Science Building (Howell) | Mid-century style: brick with concrete floor bands and ribbon windows |
+| ECU College Hill Dorm.jpg | College Hill style: brick lower floors, cream top floor, grey hipped metal roof pavilions |
+| East Carolina University - Quad, East Carolina University (3694202087) | Red brick sidewalks and Mall walks, double yellow centre lines, white crosswalks, black lamp posts |
+
+Not photographed in this pass (era-based styles, to verify): the dining halls (Todd, West End), Mendenhall,
+Christenbury, Minges, Bate, Brewster, the residence towers, and Wright Auditorium's portico details.

@@ -1,7 +1,7 @@
 // ECU Simulator: boot, build, title flyover, game loop, quality, debug handles.
 import * as THREE from 'three';
 import { U, makeSky, makeNoiseTexture, applyTimeOfDay } from './env.js';
-import { decodeWorld, paintGround, paintLightMap, makeGround, buildBuildings, buildWater, buildTrees, cullTrees, Places, ringCentroid } from './world.js';
+import { decodeWorld, paintGround, paintLightMap, makeGround, buildRoads, buildBuildings, buildWater, buildTrees, cullTrees, Places, ringCentroid } from './world.js';
 import { Collider } from './collide.js';
 import { buildCupola, buildWright, buildStadium, stadiumSkipIds } from './landmarks.js';
 import { Character, Crowd, LOOKS } from './people.js';
@@ -10,6 +10,7 @@ import { Input, Player } from './player.js';
 import { UI, MiniMap, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
 import { Walkers, Chatter } from './walkers.js';
+import { campusStyles, buildSigns, buildSpecials } from './styles.js';
 import { Achievements, Carts, GameDay, selectStorefronts, buildDowntown, pickLateParties, buildLateParties, FlagHunt, BeerPong } from './features.js';
 
 const $ = (s) => document.querySelector(s);
@@ -79,10 +80,12 @@ async function main() {
   makeNoiseTexture();
   scene.add(makeSky());
   const qual = settings.quality === 'auto' ? (isPhone ? 'medium' : 'high') : settings.quality;
-  const ground = paintGround(world, qual === 'low' || isPhone ? 'low' : 'high');
+  // Roads and paths are real geometry now; the painted ground only carries grass, lots and aprons.
+  const ground = paintGround(world, qual === 'low' || isPhone ? 'low' : 'high', { noRoads: true });
   const groundMesh = makeGround(world, ground);
   scene.add(groundMesh);
   const water = buildWater(world); if (water) scene.add(water);
+
   progress(0.78, 'Raising the buildings…'); await frame();
 
   const collider = new Collider(world.bounds);
@@ -94,16 +97,20 @@ async function main() {
   for (const b of world.buildings) if (b.party) extra.set(b.id, 1);
   for (const b of lateHouses) extra.set(b.id, 2);
   for (const { b } of shops) extra.set(b.id, 3);
-  const buildings = buildBuildings(world, skip, extra);
+  const styles = campusStyles(world);
+  const buildings = buildBuildings(world, skip, extra, styles);
   scene.add(buildings);
   for (const b of world.buildings) if (!skip.has(b.id)) collider.addRing(b.ring);
   if (stadium) scene.add(stadium.group);
+  scene.add(buildSigns(world, styles, collider));
+  const specials = buildSpecials(world, styles, collider); scene.add(specials);
   const cupola = buildCupola(world, collider); if (cupola) scene.add(cupola.mesh);
   const wright = buildWright(world, collider); scene.add(wright.group);
   progress(0.86, 'Planting oaks and pines…'); await frame();
 
   let trees = buildTrees(world, PRESETS[qual].trees); scene.add(trees);
   const places = new Places(world.places, world.bounds);
+  scene.add(buildRoads(world, places));
   const crowd = new Crowd();
   const props = buildProps(world, places, collider, crowd, stadium);
   scene.add(props.group);
@@ -366,6 +373,7 @@ async function main() {
     if (frameNo++ % 2 === 0) crowd.update(U.uTime.value);
     if (frameNo % 20 === 0) cullTrees(trees, camera.position.x, camera.position.z, preset.range);
     wright.update(U.uTime.value);
+    specials.userData.update(U.uTime.value);
     input.endFrame();
   };
   const render = () => renderer.render(scene, camera);

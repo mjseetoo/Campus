@@ -71,6 +71,11 @@ export class MiniMap {
       g.fillStyle = b.cls === 0 || b.cls === 3 ? '#b35a40' : b.cls === 1 ? '#e8d6b8' : '#c9b8a0';
       g.fill();
     }
+    // Roads and paths drawn crisply at map scale.
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const line = (r) => { g.beginPath(); g.moveTo(X(r.pts[0]), Z(r.pts[1])); for (let i = 2; i < r.pts.length; i += 2) g.lineTo(X(r.pts[i]), Z(r.pts[i + 1])); };
+    for (const r of world.roads) if (r.k !== 'road') { g.strokeStyle = '#e8dcc2'; g.lineWidth = Math.max(1, r.w * S); line(r); g.stroke(); }
+    for (const r of world.roads) if (r.k === 'road') { g.strokeStyle = '#5f5853'; g.lineWidth = Math.max(1.5, r.w * S); line(r); g.stroke(); }
     this.X = X; this.Z = Z;
     this.mctx = ui.el.mini.getContext('2d');
     this.labels = [];

@@ -39,7 +39,7 @@ export function decodeWorld(w) {
 }
 
 // ------------------------------------------------------------------ ground
-export function paintGround(world, quality) {
+export function paintGround(world, quality, opts = {}) {
   const { x0, z0, x1, z1 } = world.bounds;
   const maxPx = quality === 'low' ? 2048 : 4096;
   const s = maxPx / Math.max(x1 - x0, z1 - z0);       // pixels per metre
@@ -94,6 +94,7 @@ export function paintGround(world, quality) {
   // Building aprons (where a building meets the ground).
   g.fillStyle = PALETTE.apron; g.strokeStyle = PALETTE.apron; g.lineWidth = 2.4 * s;
   for (const b of world.buildings) { g.beginPath(); path(b.ring); g.fill(); g.stroke(); }
+  if (opts.noRoads) return { canvas: cv, scale: s };
   // Walks, then roads with a soft kerb, then centre lines on wide roads.
   const line = (r) => { g.beginPath(); g.moveTo(X(r.pts[0]), Z(r.pts[1])); for (let i = 2; i < r.pts.length; i += 2) g.lineTo(X(r.pts[i]), Z(r.pts[i + 1])); };
   for (const r of world.roads) if (r.k !== 'road') { g.strokeStyle = PALETTE.walk; g.lineWidth = r.w * s; line(r); g.stroke(); }
@@ -165,6 +166,13 @@ const FACADE = {
   1: [3.0, 3.4, 0.95, 1.45],
   2: [3.8, 4.0, 2.2, 2.0],
   3: [7.6, 4.4, 1.9, 5.0],
+  6: [4.0, 3.4, 1.0, 1.9],   // historic: 6-over-6 sash windows with stone sills and lintels
+  7: [3.6, 6.0, 0.9, 2.6],   // striped brick (Joyner): narrow slots
+  8: [3.6, 1.6, 1.0, 1.4],   // mid-century: ribbon windows between concrete floor bands
+  9: [4.2, 1.5, 1.2, 3.4],   // glass curtain wall with brick piers
+  10: [4.5, 6.0, 1.0, 2.2],  // tan panels over a glass ground floor (Student Center)
+  11: [3.2, 3.0, 1.0, 1.6],  // College Hill: brick with a cream top floor
+  12: [3.0, 2.6, 1.1, 1.4],  // beige tower
 };
 
 function facadeColors(b) {
@@ -298,8 +306,42 @@ export function obbOf(ring) {
   return { area: best.area, pts: [...P(a0, b0), ...P(a1, b0), ...P(a1, b1), ...P(a0, b1)] };
 }
 
+
+// Hipped roof for any simple footprint: inset the ring along vertex bisectors, slope up to it, cap it.
+function addInsetRoof(B, ring, y, roofCol, trim) {
+  const n = ring.length / 2;
+  let area = 0, per = 0;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += ring[2 * i] * ring[2 * j + 1] - ring[2 * j] * ring[2 * i + 1]; per += Math.hypot(ring[2 * j] - ring[2 * i], ring[2 * j + 1] - ring[2 * i + 1]); }
+  const sgn = area > 0 ? 1 : -1; area = Math.abs(area) / 2;
+  const d = Math.min(6.5, 0.85 * area / per), rise = d * 0.62, over = 0.6;
+  const inward = (i) => { // inward unit normal of edge i -> i+1
+    const j = (i + 1) % n, dx = ring[2 * j] - ring[2 * i], dz = ring[2 * j + 1] - ring[2 * i + 1], L = Math.hypot(dx, dz) || 1;
+    return [-dz / L * sgn, dx / L * sgn];
+  };
+  const off = (dist) => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = inward((i - 1 + n) % n), b = inward(i);
+      let bx = a[0] + b[0], bz = a[1] + b[1]; const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
+      const m = Math.min(3, 1 / Math.max(0.33, bx * b[0] + bz * b[1]));
+      out.push(ring[2 * i] + bx * dist * m, ring[2 * i + 1] + bz * dist * m);
+    }
+    return out;
+  };
+  const outer = off(-over), inner = off(d);
+  const ye = y - over * rise / d, yt = y + rise;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a = [outer[2 * i], ye, outer[2 * i + 1]], b = [outer[2 * j], ye, outer[2 * j + 1]];
+    const c = [inner[2 * j], yt, inner[2 * j + 1]], e = [inner[2 * i], yt, inner[2 * i + 1]];
+    addTriAuto(B, a, b, c, roofCol, trim, 4); addTriAuto(B, a, c, e, roofCol, trim, 4);
+  }
+  addCap(B, inner, yt, roofCol.clone().multiplyScalar(0.92), trim);
+  addCap(B, ring, y - 0.05, roofCol, trim);
+}
+
 // extra: Map of building id -> 1 party house, 2 late-night party house, 3 storefront (bars and shops).
-export function buildBuildings(world, skip = new Set(), extra = new Map()) {
+export function buildBuildings(world, skip = new Set(), extra = new Map(), styles = new Map()) {
   const chunks = new Map();
   const CH = 250;
   for (const b of world.buildings) {
@@ -311,16 +353,23 @@ export function buildBuildings(world, skip = new Set(), extra = new Map()) {
     if (!chunks.has(key)) chunks.set(key, new Batch());
     const B = chunks.get(key);
     B.cur = extra.get(b.id) || 0;
-    const [wall, trim, roof, flat] = facadeColors(b);
+    const st = styles.get(b.id);
+    const [wall, trim, roof, flat] = st ? [C(st.wall), C(st.trim), C(st.roof), C(st.roof)] : facadeColors(b);
     // Per-building jitter so neighbours differ a little.
     const j = 0.94 + ((b.id * 2654435761) >>> 0) % 1000 / 1000 * 0.12;
     wall.multiplyScalar(j);
-    const kind = b.cls === 3 ? 3 : b.cls;
+    const kind = st ? st.kind : b.cls === 3 ? 3 : b.cls;
     const fw = FACADE[kind] || FACADE[2];
     const win = [fw[0], fw[1], fw[2], fw[3]];
     const area = polyArea(r);
     let roofType = b.roof;
     let obb = null;
+    if (st && (st.roofType === 'tile' || st.roofType === 'metal') && b.cls !== 3) {
+      // Hipped roof on any footprint: slopes from the eaves up to an inset ring, then a flat crown.
+      addWalls(B, r, 0, b.h, wall, trim, kind, win);
+      addInsetRoof(B, r, b.h, roof, trim);
+      continue;
+    }
     if (roofType) {
       obb = obbOf(r);
       if (!obb || area / obb.area < (roofType === 1 ? 0.72 : 0.8)) roofType = 0;
@@ -374,7 +423,7 @@ export function facadeMaterial() {
         vec3 emit = vec3(0.0);
         float kind = vWall.w;
         float y = vWorld.y - vWall.y, top = vWall.z - vWall.y;
-        if (kind < 3.5) {
+        if (kind < 3.5 || kind > 5.5) {
           // Wall: gentle vertical gradient, base course, eave band, procedural windows.
           alb *= mix(0.86, 1.05, smoothstep(0.0, max(top, 1.0), y));
           float brick = noiseAt(vec2(vWall.x * 0.9, vWorld.y * 2.6) * 0.25);
@@ -401,7 +450,63 @@ export function facadeMaterial() {
               emit *= 0.7 + 0.3 * step(0.45, fract(vWall.x * 0.8 + h * 3.0));   // people and shelves inside
             } else alb = vTrim * 0.7;
           }
-          if (fh > 0.0 && top > 2.6 && !shop) {
+          if (kind > 5.5) {
+            // Researched campus styles.
+            float ww = vWin.z, wh = vWin.w;
+            float fl = floor(y / fh), fy = fract(y / fh) * fh;
+            float cx = vWall.x / sp, cell = floor(cx), fx = (fract(cx) - 0.5) * sp;
+            bool inBody = y > 0.6 && y < top - 0.7;
+            bool glass = false; float gy = 0.0;
+            if (kind < 6.5) {            // historic: stone water table and cornice, 6-over-6 sash windows
+              if (y < 0.9) alb = vTrim * 0.86;
+              if (top - y < 0.75) alb = vTrim;
+              float y0 = 1.0;
+              bool win = abs(fx) < ww * 0.5 && fy > y0 && fy < y0 + wh && inBody;
+              bool fr = abs(fx) < ww * 0.5 + 0.1 && fy > y0 - 0.1 && fy < y0 + wh + 0.1 && inBody;
+              bool stone = abs(fx) < ww * 0.5 + 0.2 && ((fy > y0 - 0.24 && fy < y0 - 0.1) || (fy > y0 + wh + 0.1 && fy < y0 + wh + 0.34)) && inBody;
+              if (stone) alb = vTrim;
+              if (fr) alb = vec3(0.92, 0.91, 0.88);
+              if (win) { glass = true; gy = (fy - y0) / wh;
+                if (abs(fx) < 0.035 || abs(fy - (y0 + wh * 0.5)) < 0.04 || abs(abs(fx) - ww * 0.25) < 0.02 || abs(fy - (y0 + wh * 0.25)) < 0.02 || abs(fy - (y0 + wh * 0.75)) < 0.02) { glass = false; alb = vec3(0.92, 0.91, 0.88); } }
+            } else if (kind < 7.5) {     // striped brick with cream bands, narrow slot windows
+              if (fract(y / 1.8) < 0.2) alb = vTrim;
+              if (abs(fx) < ww * 0.5 && fy > 0.6 && fy < 0.6 + wh && inBody && mod(cell, 3.0) < 1.5) { glass = true; gy = (fy - 0.6) / wh; }
+            } else if (kind < 8.5) {     // mid-century: concrete floor bands, ribbon windows
+              if (fy < 0.55 || top - y < 0.8) alb = vTrim;
+              else if (fy > 1.0 && fy < 1.0 + wh && inBody) { if (fract(vWall.x / sp) > 0.07) { glass = true; gy = (fy - 1.0) / wh; } else alb = vTrim * 0.92; }
+            } else if (kind < 9.5) {     // glass curtain wall with brick piers
+              float pier = fract(vWall.x / 9.0);
+              if (top - y < 0.7) alb = vTrim;
+              else if (pier > 0.13 && y > 0.4) {
+                float mx = fract(vWall.x / 1.5), my = fract(y / 1.2);
+                if (mx < 0.05 || my < 0.05) alb = vec3(0.5, 0.52, 0.55); else { glass = true; gy = fract(y / fh); }
+              }
+            } else if (kind < 10.5) {    // tan cast-stone panels over a glass ground floor
+              if (fract(vWall.x / 1.6) < 0.02 || fract(y / 0.8) < 0.035) alb *= 0.88;
+              if (y < 4.6) {
+                float pier = fract(vWall.x / 9.0);
+                if (pier < 0.13) alb = vec3(0.58, 0.24, 0.17);
+                else if (fract(vWall.x / 1.5) < 0.05 || abs(y - 2.5) < 0.05) alb = vec3(0.5, 0.52, 0.55);
+                else { glass = true; gy = y / 4.6; }
+              } else if (abs(fx) < ww * 0.5 && fy > 0.8 && fy < 0.8 + wh && y < top - 0.8) { glass = true; gy = (fy - 0.8) / wh; }
+              if (top - y < 0.6) alb = vTrim;
+            } else if (kind < 11.5) {    // College Hill: brick, cream top floor, dark base
+              if (y > top - 3.8) alb = vTrim; else if (y < 1.0) alb = vec3(0.3, 0.2, 0.16);
+              bool fr = abs(fx) < ww * 0.5 + 0.08 && fy > 0.82 && fy < 0.98 + wh && inBody;
+              if (fr) alb = vec3(0.92);
+              if (abs(fx) < ww * 0.5 && fy > 0.9 && fy < 0.9 + wh && inBody) { glass = true; gy = (fy - 0.9) / wh; }
+            } else {                      // beige tower
+              if (abs(fx) < ww * 0.5 && fy > 0.8 && fy < 0.8 + wh && inBody && fract(vWall.x / 40.0) > 0.06) { glass = true; gy = (fy - 0.8) / wh; }
+            }
+            if (glass) {
+              float h = ihash(vec2(cell * 1.37 + floor(vWall.z * 7.0), fl * 3.1 + 0.5));
+              bool big = kind > 8.5 && kind < 10.5;
+              alb = mix(vec3(0.07, 0.085, 0.10), vec3(0.17, 0.19, 0.22), gy);
+              if (big) alb = mix(alb, uSkyMid * 0.55 + 0.03, 0.35 * (1.0 - uNight));
+              emit = vec3(1.0, 0.62, 0.28) * step(big ? 0.25 : 0.42, h) * uNight * (0.6 + 0.5 * h);
+            }
+          }
+          if (fh > 0.0 && top > 2.6 && !shop && kind < 5.5) {
             float fl = floor(y / fh), fy = fract(y / fh) * fh;
             float cx = vWall.x / sp, cell = floor(cx), fx = (fract(cx) - 0.5) * sp;
             float y0 = kind > 2.5 ? 1.4 : (kind > 0.5 && kind < 1.5 ? 0.9 : 1.0);
@@ -622,4 +727,136 @@ export function paintLightMap(world, groundMesh, lights) {
   const tex = new THREE.CanvasTexture(cv);
   tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
   groundMesh.material.uniforms.uLight.value = tex;
+}
+
+// ------------------------------------------------------------------ roads and paths as crisp geometry
+// Ribbons with miter joins and round end caps; u runs across (-1..1), v along (metres). Parking lots too.
+export function buildRoads(world, places = null) {
+  const onCampus = (x, z) => { const p = places && places.at(x, z, 0); return !!(p && /ECU|East Carolina/.test(p.name)); };
+  const pos = [], uv = [], info = [];   // info: kind (0 road, 1 walk, 2 sidewalk, 3 parking), width
+  const push = (x, y, z, u, v, k, w) => { pos.push(x, y, z); uv.push(u, v); info.push(k, w); };
+  world.roads.forEach((r, ri) => {
+    const p = r.pts, n = p.length / 2;
+    if (n < 2) return;
+    const mi = Math.floor(n / 2);
+    // Campus walks and sidewalks are red brick pavers; elsewhere concrete.
+    const k = r.k === 'road' ? 0 : onCampus(p[2 * mi], p[2 * mi + 1]) ? 4 : r.k === 'side' ? 2 : 1;
+    const hw = r.w / 2;
+    const y = (k === 0 ? 0.03 : 0.055) + (ri % 9) * 0.0015;
+    const L = [], R = [], V = [0];
+    for (let i = 0; i < n; i++) {
+      const x = p[2 * i], z = p[2 * i + 1];
+      if (i) V.push(V[i - 1] + Math.hypot(x - p[2 * i - 2], z - p[2 * i - 1]));
+      let nx = 0, nz = 0;
+      for (const j of [i - 1, i]) {
+        if (j < 0 || j >= n - 1) continue;
+        const dx = p[2 * j + 2] - p[2 * j], dz = p[2 * j + 3] - p[2 * j + 1], l = Math.hypot(dx, dz) || 1;
+        nx += -dz / l; nz += dx / l;
+      }
+      const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      // Miter length, limited so sharp corners do not spike.
+      let m = 1;
+      if (i > 0 && i < n - 1) { const dx = p[2 * i + 2] - p[2 * i], dz = p[2 * i + 3] - p[2 * i + 1], l = Math.hypot(dx, dz) || 1; m = 1 / Math.max(0.5, Math.abs(nx * -dz / l + nz * dx / l)); }
+      L.push([x + nx * hw * m, z + nz * hw * m]); R.push([x - nx * hw * m, z - nz * hw * m]);
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const a = L[i], b = R[i], c = L[i + 1], d = R[i + 1];
+      push(a[0], y, a[1], -1, V[i], k, r.w); push(d[0], y, d[1], 1, V[i + 1], k, r.w); push(b[0], y, b[1], 1, V[i], k, r.w);
+      push(a[0], y, a[1], -1, V[i], k, r.w); push(c[0], y, c[1], -1, V[i + 1], k, r.w); push(d[0], y, d[1], 1, V[i + 1], k, r.w);
+    }
+    // Round caps fill the gaps at junctions.
+    for (const i of [0, n - 1]) {
+      const cx = p[2 * i], cz = p[2 * i + 1], S = 10;
+      for (let s = 0; s < S; s++) {
+        const a0 = s / S * Math.PI * 2, a1 = (s + 1) / S * Math.PI * 2;
+        push(cx, y - 0.001, cz, 0, V[i], k + 10, r.w);
+        push(cx + Math.cos(a1) * hw, y - 0.001, cz + Math.sin(a1) * hw, 1, V[i], k + 10, r.w);
+        push(cx + Math.cos(a0) * hw, y - 0.001, cz + Math.sin(a0) * hw, 1, V[i], k + 10, r.w);
+      }
+    }
+  });
+  // Parking lots: asphalt polygons with painted stalls (in world space).
+  for (const a of world.areas) {
+    if (a.k !== 'parking') continue;
+    const pts = []; for (let i = 0; i < a.ring.length; i += 2) pts.push(new THREE.Vector2(a.ring[i], a.ring[i + 1]));
+    const holes = a.holes.map((h) => { const q = []; for (let i = 0; i < h.length; i += 2) q.push(new THREE.Vector2(h[i], h[i + 1])); return q; });
+    let tris; try { tris = THREE.ShapeUtils.triangulateShape(pts, holes); } catch { continue; }
+    const all = pts.concat(...holes);
+    for (const t of tris) {
+      const [A, B, Cc] = t.map((i) => all[i]);
+      const cr = (B.x - A.x) * (Cc.y - A.y) - (B.y - A.y) * (Cc.x - A.x);
+      for (const P of cr < 0 ? [A, B, Cc] : [A, Cc, B]) push(P.x, 0.025, P.y, 0, 0, 3, 0);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aUV', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 2));
+  g.computeBoundingSphere();
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.lights]);
+  Object.assign(uniforms, U);
+  const mat = new THREE.ShaderMaterial({
+    uniforms, lights: true, side: THREE.DoubleSide,
+    vertexShader: `${SHADOW_VERT_PARS}
+      attribute vec2 aUV; attribute vec2 aInfo;
+      varying vec3 vWorld; varying vec2 vUV; varying vec2 vInfo;
+      void main() {
+        vec3 objectNormal = vec3(0.0, 1.0, 0.0);
+        ${SHADOW_VERT_MAIN.replace('#include <beginnormal_vertex>', '')}
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz; vUV = aUV; vInfo = aInfo;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `${SHADOW_FRAG_PARS}${GLSL_COMMON}
+      varying vec3 vWorld; varying vec2 vUV; varying vec2 vInfo;
+      void main() {
+        float k = vInfo.x, cap = step(9.5, k); k = mod(k, 10.0);
+        float w = vInfo.y, u = vUV.x, v = vUV.y, au = abs(u);
+        float n1 = noiseAt(vWorld.xz * 0.37), n2 = noiseAt(vWorld.xz * 1.9);
+        vec3 alb;
+        if (k < 0.5) {
+          // Asphalt: speckle, darker wheel tracks, a pale kerb, white edge lines and a dashed centre line.
+          alb = vec3(0.105, 0.098, 0.095) * (0.85 + 0.25 * n1 + 0.12 * n2);
+          alb *= 1.0 - 0.08 * smoothstep(0.25, 0.0, abs(au - 0.5)) * (1.0 - cap);
+          if (cap < 0.5) {
+            float px = 1.0 / max(w * 0.5, 0.5);                 // metres -> u units
+            if (au > 1.0 - 0.25 * px) alb = vec3(0.55, 0.52, 0.47);
+            if (w >= 9.0 && au > 1.0 - 0.75 * px && au < 1.0 - 0.6 * px) alb = vec3(0.8);
+            // Double yellow centre line on two-way streets, dashed white lane lines on wide ones.
+            float um = u * w * 0.5;
+            if (w >= 6.5 && abs(abs(um) - 0.14) < 0.055) alb = vec3(0.85, 0.66, 0.12);
+            if (w >= 12.0 && abs(abs(um) - w * 0.25) < 0.06 && fract(v / 9.0) < 0.35) alb = vec3(0.8);
+          }
+        } else if (k < 2.5) {
+          // Concrete walks: expansion joints every ~1.6 m, slightly darker edges, warm on campus paths.
+          alb = (k < 1.5 ? vec3(0.66, 0.6, 0.5) : vec3(0.6, 0.58, 0.54)) * (0.9 + 0.12 * n1 + 0.06 * n2);
+          if (cap < 0.5) {
+            float px = 1.0 / max(w * 0.5, 0.5);
+            if (fract(v / 1.6) < 0.025) alb *= 0.78;
+            if (au > 1.0 - 0.12 * px) alb *= 0.8;
+          }
+        } else if (k > 3.5) {
+          // Red brick pavers in running bond, with a soldier course along each edge.
+          float um = u * w * 0.5, fw = fwidth(v) * 6.0;
+          float row = floor(um / 0.1), br = fract(v / 0.2 + 0.5 * mod(row, 2.0));
+          float id = ihash(vec2(row, floor(v / 0.2 + 0.5 * mod(row, 2.0))));
+          alb = mix(vec3(0.42, 0.15, 0.1), vec3(0.52, 0.2, 0.13), id) * (0.9 + 0.12 * n1);
+          float joint = max(step(fract(um / 0.1), 0.1), step(br, 0.06));
+          alb = mix(alb, vec3(0.5, 0.46, 0.4), joint * (1.0 - clamp(fw, 0.0, 1.0)) * 0.7);
+          if (cap < 0.5 && au > 1.0 - 0.22 / max(w * 0.5, 0.5)) alb = vec3(0.36, 0.13, 0.09);
+        } else {
+          // Parking: asphalt with stall stripes laid on a world grid.
+          alb = vec3(0.12, 0.115, 0.11) * (0.85 + 0.25 * n1 + 0.1 * n2);
+          vec2 g = vWorld.xz / vec2(2.7, 11.0);
+          if (fract(g.x) < 0.04 && fract(g.y) > 0.12 && fract(g.y) < 0.88) alb = vec3(0.75);
+        }
+        vec3 col = twoTone(alb, vec3(0.0, 1.0, 0.0), getShadowMask());
+        col = applyFog(col, vWorld);
+        gl_FragColor = vec4(tone(col), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.receiveShadow = true; mesh.name = 'roads';
+  return mesh;
 }

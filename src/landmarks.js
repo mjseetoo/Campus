@@ -12,41 +12,52 @@ function at(geo, x, y, z, ry = 0) { geo.rotateY(ry); geo.translate(x, y, z); ret
 
 // ------------------------------------------------------------------ The Cupola (the Mall)
 export function buildCupola(world, collider) {
+  // From the Commons photo: a light grey cast-stone octagon standing on the brick path, eight open round
+  // arches between pilastered piers, a heavy cornice, and a ribbed lead-grey dome with a pointed finial.
   const r = world.lm.cupola;
   if (!r) return null;
   const [cx, cz] = ringCentroid(r);
+  const STONE_C = '#cfc9bb', STONE_D = '#bdb6a6', LEAD = '#7d8288';
   const P = [];
   const oct = (rt, rb, h, y, hex) => P.push(colored(at(new THREE.CylinderGeometry(rt, rb, h, 8), cx, y + h / 2, cz, Math.PI / 8), hex));
-  oct(4.0, 4.1, 0.18, 0, STONE);                 // paving step
-  oct(3.4, 3.5, 0.55, 0.18, BRICK);              // brick plinth
-  oct(2.75, 2.75, 1.5, 0.73, WHITE);             // panelled base
-  oct(2.95, 2.95, 0.22, 2.23, CREAM);            // base cornice
-  // Eight posts and round arches between them (the open belfry).
-  const R = 2.5;
+  // Brick paving circle under it.
+  const pave = new THREE.CircleGeometry(4.6, 24).rotateX(-Math.PI / 2); pave.translate(cx, 0.07, cz); P.push(colored(pave, '#94442f'));
+  oct(2.35, 2.4, 0.25, 0, STONE_D);                                  // plinth
+  const R = 2.05, archTop = 3.0, spring = 2.25;
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * Math.PI * 2;
-    P.push(colored(at(new THREE.CylinderGeometry(0.17, 0.2, 2.7, 8), cx + Math.cos(a) * R, 2.45 + 1.35, cz + Math.sin(a) * R), WHITE));
-    const am = a + Math.PI / 8, chord = 2 * R * Math.sin(Math.PI / 8);
-    const arch = new THREE.TorusGeometry(chord / 2 - 0.12, 0.11, 4, 10, Math.PI);
+    // Pier with a pilaster face and a capital.
+    const pier = new THREE.BoxGeometry(0.62, archTop + 0.2, 0.5); pier.rotateY(-a + Math.PI / 2);
+    pier.translate(cx + Math.cos(a) * R, 0.25 + (archTop + 0.2) / 2, cz + Math.sin(a) * R); P.push(colored(pier, STONE_C));
+    const cap = new THREE.BoxGeometry(0.78, 0.16, 0.62); cap.rotateY(-a + Math.PI / 2);
+    cap.translate(cx + Math.cos(a) * R, spring + 0.25, cz + Math.sin(a) * R); P.push(colored(cap, STONE_D));
+    // Round arch between this pier and the next.
+    const am = a + Math.PI / 8, chord = 2 * R * Math.sin(Math.PI / 8) - 0.62;
+    const arch = new THREE.TorusGeometry(chord / 2 + 0.05, 0.13, 4, 10, Math.PI);
     arch.rotateY(-am + Math.PI / 2);
-    arch.translate(cx + Math.cos(am) * R * Math.cos(Math.PI / 8), 4.35, cz + Math.sin(am) * R * Math.cos(Math.PI / 8));
-    P.push(colored(arch, WHITE));
+    arch.translate(cx + Math.cos(am) * R * Math.cos(Math.PI / 8), spring + 0.25, cz + Math.sin(am) * R * Math.cos(Math.PI / 8));
+    P.push(colored(arch, STONE_C));
+    // Spandrel above the arch (fills to the entablature).
+    const sp = new THREE.BoxGeometry(chord + 0.2, archTop + 0.45 - (spring + 0.25 + chord / 2), 0.4); sp.rotateY(-am + Math.PI / 2);
+    sp.translate(cx + Math.cos(am) * R * Math.cos(Math.PI / 8) * 1.02, (spring + 0.25 + chord / 2 + archTop + 0.45) / 2, cz + Math.sin(am) * R * Math.cos(Math.PI / 8) * 1.02);
+    P.push(colored(sp, STONE_C));
   }
-  oct(2.85, 2.85, 0.55, 5.15, WHITE);            // entablature
-  oct(3.1, 3.1, 0.2, 5.7, CREAM);                // cornice
-  // Dome (inferred: patinated copper) and a small lantern with a gold finial.
-  const dome = new THREE.SphereGeometry(2.55, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2); dome.scale(1, 0.95, 1);
-  P.push(colored(at(dome, cx, 5.9, cz), '#5f8c7d', (x, y) => 0.85 + 0.2 * ((y - 5.9) / 2.4)));
-  oct(0.55, 0.6, 0.9, 8.2, WHITE);
-  P.push(colored(at(new THREE.ConeGeometry(0.7, 0.8, 8), cx, 9.5, cz), '#5f8c7d'));
-  P.push(colored(at(new THREE.SphereGeometry(0.18, 8, 6), cx, 10.0, cz), PALETTE.gold));
-  P.push(colored(at(new THREE.CylinderGeometry(0.03, 0.05, 1.1, 5), cx, 10.6, cz), PALETTE.gold));
-  const mesh = new THREE.Mesh(mergeGeometries(P), litMaterial({ vertexColors: true }));
+  oct(2.32, 2.32, 0.55, archTop + 0.2, STONE_C);                     // frieze
+  oct(2.62, 2.4, 0.32, archTop + 0.75, STONE_D);                     // cornice
+  // Ribbed lead dome: eight panels, slightly bell-shaped.
+  const dome = new THREE.LatheGeometry([0, 0.15, 0.35, 0.55, 0.72, 0.86, 0.95, 1].map((t, i) => new THREE.Vector2(2.3 * Math.cos(t * Math.PI / 2) * (1 + 0.04 * Math.sin(t * Math.PI)), t * 2.1)), 16);
+  dome.translate(cx, archTop + 1.07, cz);
+  P.push(colored(dome, LEAD, (x, y, z) => { const a = Math.atan2(z - cz, x - cx); return 0.88 + 0.12 * Math.abs(Math.cos(a * 4)) + 0.06 * ((y - archTop - 1) / 2); }));
+  // Lantern and pointed finial.
+  oct(0.45, 0.6, 0.45, archTop + 3.1, LEAD);
+  P.push(colored(at(new THREE.SphereGeometry(0.42, 10, 6), cx, archTop + 3.75, cz), LEAD));
+  P.push(colored(at(new THREE.ConeGeometry(0.16, 0.9, 8), cx, archTop + 4.45, cz), '#6b7076'));
+  P.push(colored(at(new THREE.SphereGeometry(0.11, 8, 6), cx, archTop + 4.95, cz), '#6b7076'));
+  const mesh = new THREE.Mesh(mergeGeometries(P.map((g) => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); return g; })), litMaterial({ vertexColors: true }));
   mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'cupola';
-  collider.addCircle(cx, cz, 3.6);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; collider.addCircle(cx + Math.cos(a) * R, cz + Math.sin(a) * R, 0.4); }
   return { mesh, pos: [cx, cz], look: 6 };
 }
-
 // ------------------------------------------------------------------ Wright Auditorium portico + Wright Fountain
 export function buildWright(world, collider) {
   const group = new THREE.Group(); group.name = 'wright';
