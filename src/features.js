@@ -5,6 +5,7 @@ import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { litMaterial, U, GLSL_COMMON } from './env.js';
 import { colored, PALETTE, ringCentroid, pointInRing } from './world.js';
 import { Character, Crowd, fanGeometry } from './people.js';
+import { frontEdge } from './styles.js';
 import { addPorch, addPropMeshes, nearestRoad, propGeos, inst, M4, clean, posOf, safeGet, safeSet, BEER, PORCH } from './tailgate.js';
 
 const rng = (seed) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -589,5 +590,69 @@ export class BeerPong {
     g.fillStyle = '#fff4e2'; g.font = '600 15px ui-rounded, system-ui, sans-serif'; g.textAlign = 'left';
     g.fillText(`Their cups: ${this.opp.filter(Boolean).length}`, 14, H - 14);
     g.textAlign = 'right'; g.fillText(`Your cups: ${this.mine.filter(Boolean).length}`, W - 14, H - 14);
+  }
+}
+
+// ================================================================== Franlitty at Campus Towers
+// Walk into Campus Towers and Franlitty asks if you want to go skiing. Say yes and you run everywhere for 5 minutes.
+export class Franlitty {
+  constructor(world, collider, ui, audio) {
+    this.ui = ui; this.audio = audio; this.asked = false; this.cool = 0; this.open = false;
+    this.group = new THREE.Group(); this.group.name = 'franlitty';
+    const b = world.buildings.find((x) => x.name === 'Campus Towers');
+    if (!b) { this.door = null; return; }
+    const e = frontEdge(world, b);
+    this.door = [e.mx + e.nx * 0.6, e.mz + e.nz * 0.6];
+    const ry = Math.atan2(e.nx, e.nz);
+    // Entrance: glass doors under a small canopy, so the way in reads at a glance.
+    const P = [];
+    const at = (geo, along, out, y) => { geo.rotateY(ry); geo.translate(e.mx + e.tx * along + e.nx * out, y, e.mz + e.tz * along + e.nz * out); return geo; };
+    P.push(colored(at(new THREE.BoxGeometry(3.2, 2.6, 0.12), 0, 0.08, 1.3), '#2c3a48'));
+    P.push(colored(at(new THREE.BoxGeometry(3.6, 0.25, 0.2), 0, 0.12, 2.7), '#eee8db'));
+    P.push(colored(at(new THREE.BoxGeometry(4.6, 0.25, 2.6), 0, 1.3, 3.3), '#eee8db'));
+    for (const a of [-2.1, 2.1]) P.push(colored(at(new THREE.CylinderGeometry(0.09, 0.09, 3.2, 8), a, 2.4, 1.6), '#eee8db'));
+    const ent = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+    ent.castShadow = ent.receiveShadow = true; this.group.add(ent);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.6), litMaterial({ map: (() => { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 90; const g = cv.getContext('2d'); g.fillStyle = '#eee8db'; g.fillRect(0, 0, 512, 90); g.fillStyle = '#2a1d3a'; g.font = '700 54px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CAMPUS TOWERS', 256, 48); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })(), side: THREE.DoubleSide }));
+    sign.position.set(e.mx + e.nx * 2.62, 2.95, e.mz + e.nz * 2.62); sign.rotation.y = ry; this.group.add(sign);
+    for (const a of [-2.1, 2.1]) collider.addCircle(e.mx + e.tx * a + e.nx * 2.4, e.mz + e.tz * a + e.nz * 2.4, 0.25);
+    // Franlitty, standing just outside the doors.
+    this.npc = new Character({ skin: 2, hair: 4, shirt: 4, pants: 1 });
+    this.npc.root.position.set(e.mx + e.tx * 1.3 + e.nx * 1.4, 0, e.mz + e.tz * 1.3 + e.nz * 1.4);
+    this.npc.root.rotation.y = ry;
+    this.group.add(this.npc.root);
+    // Dialog.
+    this.el = document.querySelector('#dialog');
+    this.el.querySelector('.yes').onclick = () => this.answer(true);
+    this.el.querySelector('.no').onclick = () => this.answer(false);
+    addEventListener('keydown', (ev) => { if (!this.open) return; if (ev.code === 'KeyY') this.answer(true); if (ev.code === 'KeyN' || ev.code === 'Escape') this.answer(false); });
+    this.chip = document.querySelector('#skichip');
+  }
+  answer(yes) {
+    this.open = false; this.el.classList.remove('on'); this.cool = 20;
+    if (!this.player) return;
+    if (yes) {
+      this.player.forceRun = 300;
+      this.audio.fanfare();
+      this.ui.banner('⛷️ Skiing with Franlitty', 'You run everywhere for the next 5 minutes');
+    } else this.ui.toast('Franlitty: "Your loss, man."');
+  }
+  update(dt, t, player) {
+    this.player = player;
+    if (!this.door) return false;
+    this.npc.animate(dt, 0, 0, t, false);
+    const d = Math.hypot(player.pos.x - this.door[0], player.pos.z - this.door[1]);
+    this.npc.root.rotation.y = Math.atan2(player.pos.x - this.npc.root.position.x, player.pos.z - this.npc.root.position.z);
+    this.cool = Math.max(0, this.cool - dt);
+    // Walking into the doors asks the question.
+    if (d < 2.2 && !this.open && this.cool === 0 && player.forceRun <= 0) {
+      this.open = true; this.el.classList.add('on');
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.audio.beep(76, 0.12, 'triangle', 0.2);
+    }
+    const left = player.forceRun;
+    this.chip.style.display = left > 0 ? '' : 'none';
+    if (left > 0) this.chip.textContent = `⛷️ Skiing: ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    return this.open;
   }
 }

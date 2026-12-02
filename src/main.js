@@ -11,7 +11,7 @@ import { UI, MiniMap, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
 import { Walkers, Chatter } from './walkers.js';
 import { campusStyles, buildSigns, buildSpecials } from './styles.js';
-import { Achievements, Carts, GameDay, selectStorefronts, buildDowntown, pickLateParties, buildLateParties, FlagHunt, BeerPong } from './features.js';
+import { Franlitty, Achievements, Carts, GameDay, selectStorefronts, buildDowntown, pickLateParties, buildLateParties, FlagHunt, BeerPong } from './features.js';
 
 const $ = (s) => document.querySelector(s);
 const bar = $('#bar i'), status = $('#status');
@@ -161,6 +161,7 @@ async function main() {
   ].filter(Boolean);
   const flags = new FlagHunt(world, places, marks, audio, ui, ach); scene.add(flags.mesh);
   const pong = new BeerPong(audio, ui, ach, tailgate);
+  const franlitty = new Franlitty(world, collider, ui, audio); scene.add(franlitty.group);
   const walkers = new Walkers(world, places, { low: 80, medium: 130, high: 170 }[qual]); scene.add(walkers.group);
   const chatter = new Chatter(walkers, $('#bubbles'));
   tailgate.spots.push(...downtown.spots, ...late.spots, ...gameDay.spots);
@@ -332,7 +333,8 @@ async function main() {
       if (input.consume('map')) toggleMap();
       if (input.consume('time')) advance(1);
       if (input.consume('gameday')) $('#gameBtn').onclick();
-      const paused = sheets.settings.classList.contains('on') || sheets.ach.classList.contains('on') || mapEl.classList.contains('on') || pong.active;
+      const talking = franlitty.update(dt, U.uTime.value, player);
+      const paused = sheets.settings.classList.contains('on') || sheets.ach.classList.contains('on') || mapEl.classList.contains('on') || pong.active || talking;
       pong.update(dt);
       if (!paused) {
         if (carts.riding) carts.drive(dt, input, player, camera, tailgate.buzz);
@@ -405,7 +407,7 @@ async function main() {
       const t = { cupola: cupola && [cupola.pos[0] + 9, cupola.pos[1] + 9], wright: wright.front || wright.pos, fountain: wright.fountain, stadium: stadium?.north, grid: gridPoint(world), porch: sp(3), tailgate: sp(0), kiosk: [carts.kiosk.x + 2, carts.kiosk.z + 2], bar: downtown.spots[0] && [downtown.spots[0].x, downtown.spots[0].z], late: late.spots[0] && [late.spots[0].x + 2, late.spots[0].z + 2], flag: flags.pts[0] }[name]; if (t) player.place(t[0], t[1], player.face); return t; },
     hour(h) { if (h !== undefined) hour = h; return hour; },
     setGameDay(on = true) { forceGameDay = on; updateWorldState(0); return gameDay.active; },
-    carts, gameDay, flags, pong, ach, audio, downtown, late, walkers, chatter,
+    carts, gameDay, flags, pong, ach, audio, downtown, late, walkers, chatter, franlitty,
     goto(x, z) { player.place(x, z, player.face); },
     play, toTitle, setQuality,
     lookAt(name) { const t = { cupola: cupola?.pos, wright: wright.pos, fountain: wright.fountain, stadium: stadium?.pos }[name] || name; player.camYaw = Math.atan2(player.pos.x - t[0], player.pos.z - t[1]); player.face = player.camYaw; return t; },

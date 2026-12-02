@@ -76,7 +76,7 @@ export class Player {
     this.ch = character; this.col = collider; this.b = bounds;
     this.pos = new THREE.Vector3(); this.vy = 0; this.onGround = true;
     this.face = 0; this.camYaw = 0; this.camPitch = 0.22; this.dist = 4.6; this.speed = 0; this.t = 0;
-    this.camPos = new THREE.Vector3(); this.wobble = 0;
+    this.camPos = new THREE.Vector3(); this.wobble = 0; this.forceRun = 0;
   }
   place(x, z, face = 0) { this.pos.set(x, 0, z); this.face = face; this.camYaw = face; this.vy = 0; }
   update(dt, input, camera, buzz = 0) {
@@ -84,7 +84,8 @@ export class Player {
     this.camYaw -= input.look.x; this.camPitch = THREE.MathUtils.clamp(this.camPitch + input.look.y, -0.5, 1.25);
     this.dist = THREE.MathUtils.clamp(this.dist + input.zoom, 2.2, 14);
     const ax = input.axis();
-    const sprint = input.held('sprint') || ax.mag > 1.05;
+    this.forceRun = Math.max(0, this.forceRun - dt);
+    const sprint = input.held('sprint') || ax.mag > 1.05 || this.forceRun > 0;
     const target = ax.mag > 0.05 ? (sprint ? 6.4 : 2.6 * Math.min(1, ax.mag * 1.2)) : 0;
     this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 6 : 9));
     const b = buzz / 100;

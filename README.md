@@ -27,6 +27,8 @@ What's in town:
   houses join in and you can hear the music from a block away.
 - **Beer pong:** at any porch party table. Lock your aim, then your power; sink all six of their cups.
 - **Pirate flag hunt:** 25 flags hidden around campus and The Grid; nearby ones show on the minimap.
+- **Campus Towers:** walk into the doors (between White Hall and the Eakin Rec Center) and Franlitty asks if you want
+  to go skiing. Say yes (Y) and you run everywhere for 5 minutes.
 - **Achievements:** Settings → 🏆 Achievements.
 
 ## Develop

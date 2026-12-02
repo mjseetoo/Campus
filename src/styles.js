@@ -22,6 +22,7 @@ const C = {
 
 // [name pattern, style, overrides]
 const TABLE = [
+  [/^Campus Towers$/, 'tower', { h: 24, anyCls: true }],
   [/^Student Center$/, 'panel', { h: 15, special: 'studentCenter' }],
   [/Joyner Library/, 'striped', { h: 21, special: 'joyner' }],
   [/Joyner East/, 'striped', { h: 15 }],
@@ -36,8 +37,8 @@ const TABLE = [
 ];
 
 export function styleFor(b) {
-  if (!b.name || (b.cls !== 0 && b.cls !== 3)) return null;
-  for (const [re, s, o] of TABLE) if (re.test(b.name)) return { style: s, kind: KIND[s], ...C[s], ...o };
+  if (!b.name) return null;
+  for (const [re, s, o] of TABLE) if (re.test(b.name) && (o.anyCls || b.cls === 0 || b.cls === 3)) return { style: s, kind: KIND[s], ...C[s], ...o };
   return null;
 }
 
