@@ -35,7 +35,7 @@ export function decodeWorld(w) {
     trees: w.trees,
     places: w.places.map((p) => ({ name: p.n, imp: p.i, area: p.a, ring: d(p.r) })),
     coolers: w.coolers.map((c) => ({ x: c[0] / 10, z: c[1] / 10, kind: c[2] })),
-    lm: Object.fromEntries(Object.entries(w.lm).map(([k, v]) => [k, v ? d(v) : null])),
+    lm: Object.fromEntries(Object.entries(w.lm).map(([k, v]) => [k, !v ? null : Array.isArray(v[0]) ? v.map(d) : d(v)])),
   };
 }
 

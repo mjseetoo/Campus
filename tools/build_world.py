@@ -263,6 +263,7 @@ BRICK = 3      # campus brick variants
 HOUSE = 6      # Grid house siding variants
 COMM = 3
 buildings = []
+stands = []
 bpolys = []
 names = []
 def name_idx(n):
@@ -289,7 +290,9 @@ for kind, i, t, p in TP:
         if a0 < 12:
             continue
         # Stadium stands are hand-built; drop OSM grandstands inside the bowl.
-        if b in ("grandstand", "stadium") or (STADIUM_P.contains(pp.centroid) and a0 < 6000 and b != "yes"):
+        # Grandstands are built as seating from their mapped outlines (client), not as boxes.
+        if b == "grandstand":
+            stands.append([v for xy in list(pp.simplify(0.4).exterior.coords)[:-1] for v in (dm(xy[0]), dm(xy[1]))])
             continue
         pp = pp.simplify(0.5)
         if not pp.is_valid:
@@ -496,6 +499,7 @@ world = {
         "wright": ringdm(LM["wright"])[0] if "wright" in LM else None,
         "stadium": ringdm(LM["stadium"])[0] if "stadium" in LM else None,
         "mall": ringdm(LM["mall"])[0] if "mall" in LM else None,
+        "stands": stands,
     },
     "credit": "Map data (c) OpenStreetMap contributors, ODbL",
 }

@@ -120,6 +120,19 @@ for b in world["b"]:
                 b["lh"] = int(round(eave * 10)); b["lr"] = int(round(max(ridge, eave) * 10)); changed += 1
 print(f"buildings with LiDAR height: {changed}/{len(world['b'])}", file=sys.stderr)
 
+# ------------------------------------------------------------------ grandstand heights (top of the seating, LiDAR)
+if dsm is not None and world["lm"].get("stands"):
+    sh = []
+    for st in world["lm"]["stands"]:
+        ring = [v / 10 for v in st]
+        gx, gz = ring_mask_points(ring, 1.0)
+        if len(gx) < 10: sh.append(None); continue
+        ix = np.clip(((gx - x0) / CELL).astype(int), 0, NX - 1); iz = np.clip(((gz - z0) / CELL).astype(int), 0, NZ - 1)
+        top = dsm[iz, ix]; ok = top > -1e8
+        sh.append(round(float(np.percentile(top[ok] - dtm[iz, ix][ok], 92)), 1) if ok.sum() > 10 else None)
+    world["lm"]["standsH"] = sh
+    print(f"grandstand heights (LiDAR): {sh}", file=sys.stderr)
+
 # ------------------------------------------------------------------ trees from the canopy height model
 if veg is not None:
     chm = np.where(veg > -1e8, veg - dtm, 0).astype(np.float32)

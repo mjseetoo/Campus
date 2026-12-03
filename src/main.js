@@ -132,7 +132,7 @@ async function main() {
   scene.add(buildings);
   for (const b of world.buildings) if (!skip.has(b.id)) { collider.addRing(b.ring); for (const h of b.holes) collider.addRing(h); }
   for (const r of buildings.userData.rings) collider.addRing(r);
-  if (stadium) { stadium.group.position.y = H(...stadium.pos); scene.add(stadium.group); }
+  if (stadium) { stadium.group.position.y = H(...stadium.pos); scene.add(stadium.group, stadium.stands); }
   scene.add(buildSigns(world, styles, collider));
   const specials = buildSpecials(world, styles, collider); scene.add(specials);
   const cupola = buildCupola(world, collider); if (cupola) { cupola.mesh.position.y = H(...cupola.pos); scene.add(cupola.mesh); }

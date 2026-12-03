@@ -205,22 +205,15 @@ export class GameDay {
     this.group = new THREE.Group(); this.group.name = 'gameday'; this.group.visible = false;
     this.active = false; this.spots = []; this.inField = false; this.cheer = 0;
     if (!stadium) return;
-    const { loop, rows, toW, frame } = stadium;
-    const stBase = H(stadium.pos[0], stadium.pos[1]);
-    // Fans in the stands.
+    const { frame } = stadium;
+    // Fans on the real (OSM) stands: one per ~2.5 m2 of seating, facing the field.
     const R = rng(4242), mats = [], tints = [];
     const tint = [[0.33, 0.1, 0.55], [0.95, 0.75, 0.1], [0.95, 0.93, 0.88], [0.12, 0.1, 0.14]];
     const [fcx, fcz] = stadium.pos;
-    for (let k = 0; k < loop.length; k += 1) {
-      const [x, z, nx, nz] = loop[k];
-      for (let i = 0; i < rows.ROWS; i++) {
-        if (R() < 0.3) continue;
-        const o = (i + 0.5) * rows.DEP, [wx, wz] = toW(x + nx * o, z + nz * o);
-        const face = Math.atan2(fcx - wx, fcz - wz);
-        mats.push(M4(wx + (R() - 0.5) * 0.8, rows.FRONT + i * rows.RISE + stBase - H(wx, wz), wz, face));
-        const r = R(), c = tint[r < 0.5 ? 0 : r < 0.75 ? 1 : r < 0.9 ? 2 : 3];
-        tints.push(c[0], c[1], c[2]);
-      }
+    for (const [wx, wy, wz, face] of stadium.seats) {
+      mats.push(M4(wx, wy - H(wx, wz), wz, face + (R() - 0.5) * 0.3));
+      const r = R(), c = tint[r < 0.5 ? 0 : r < 0.75 ? 1 : r < 0.9 ? 2 : 3];
+      tints.push(c[0], c[1], c[2]);
     }
     const fg = fanGeometry();
     fg.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(tints), 3));
@@ -277,14 +270,12 @@ export class GameDay {
     const flagGeo = (hex) => mergeGeometries([clean(colored(new THREE.CylinderGeometry(0.04, 0.05, 6.5, 5).translate(0, 3.25, 0), '#d8d8dc')), clean(colored(new THREE.BoxGeometry(0.03, 1.0, 1.6).translate(0, 5.8, 0.82), hex))]);
     const vmat = litMaterial({ vertexColors: true });
     // Flags ringing the stadium too.
-    for (let k = 0; k < loop.length; k += 6) { const [x, z, nx, nz] = loop[k], [wx, wz] = toW(x + nx * (frame.oN + 3), z + nz * (frame.oN + 3)); (k % 12 ? out.flagG : out.flagP).push(M4(wx, 0, wz, 0)); }
+    stadium.flagPts.forEach(([wx, wz], k) => { if (k % 3 === 0) (k % 6 ? out.flagG : out.flagP).push(M4(wx, 0, wz, 0)); });
     this.group.add(inst(flagGeo(PALETTE.purple), vmat, out.flagP), inst(flagGeo(PALETTE.gold), vmat, out.flagG));
     this.crowd.build(null); this.group.add(this.crowd.group);
     // Pee Dee walks a loop just outside the stands.
     this.pd = makePeeDee(); this.group.add(this.pd.root);
-    this.path = [];
-    for (let k = 0; k < loop.length; k += 2) { const [x, z, nx, nz] = loop[k]; this.path.push(toW(x + nx * (frame.oN + 8), z + nz * (frame.oN + 8))); }
-    this.path.push(toW(0, frame.HZ + 22));
+    this.path = stadium.path.slice();
     this.seg = 0; this.segT = 0; this.pause = 0; this.pdPos = new THREE.Vector3(...[this.path[0][0], 0, this.path[0][1]]);
     this.music = [fcx, fcz];
   }
