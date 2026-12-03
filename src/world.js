@@ -146,6 +146,81 @@ function terrainGeometry(b) {
   return g;
 }
 
+// Tileable ground detail, one channel each: R grass blades, G dirt and pebbles, B paving grit. Mid-grey (128) is
+// neutral; the shader multiplies the aerial photo by it so the 0.6 m pixels get real texture underfoot.
+let detailTex = null;
+function detailTexture() {
+  if (detailTex) return detailTex;
+  const S = 512;
+  let seed = 1234567;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  const layer = (draw) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    c.fillStyle = 'rgb(128,128,128)'; c.fillRect(0, 0, S, S);
+    // Draw each mark at the 9 wrapped offsets so the tile repeats seamlessly.
+    const wrap = (fn) => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { c.save(); c.translate(ox, oy); fn(c); c.restore(); } };
+    draw(c, wrap);
+    return c.getImageData(0, 0, S, S).data;
+  };
+  const grey = (v, a = 1) => `rgba(${v},${v},${v},${a})`;
+  // Grass: thousands of short tapered blades leaning every which way, dark roots between them.
+  const grass = layer((c, wrap) => {
+    for (let i = 0; i < 1400; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 5 + rnd() * 14, v = 40 + rnd() * 80;
+      c.fillStyle = grey(v | 0, 0.45); wrap((k) => { k.beginPath(); k.arc(x, y, r, 0, 7); k.fill(); });
+    }
+    for (let i = 0; i < 9000; i++) {
+      const x = rnd() * S, y = rnd() * S, a = rnd() * Math.PI * 2, l = 4 + rnd() * 9, v = 90 + rnd() * 125;
+      const dx = Math.cos(a) * l, dy = Math.sin(a) * l;
+      c.strokeStyle = grey(v | 0, 0.9); c.lineWidth = 1.0 + rnd() * 1.4; c.lineCap = 'round';
+      wrap((k) => { k.beginPath(); k.moveTo(x, y); k.lineTo(x + dx, y + dy); k.stroke(); });
+    }
+  });
+  // Dirt: mottled soil with pebbles that have a lit top and a shadowed bottom.
+  const dirt = layer((c, wrap) => {
+    for (let i = 0; i < 900; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 6 + rnd() * 22, v = 95 + rnd() * 66;
+      c.fillStyle = grey(v | 0, 0.25); wrap((k) => { k.beginPath(); k.arc(x, y, r, 0, 7); k.fill(); });
+    }
+    for (let i = 0; i < 2200; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 0.8 + rnd() * 2.6, v = 120 + rnd() * 90;
+      wrap((k) => {
+        k.fillStyle = grey(60, 0.6); k.beginPath(); k.arc(x + r * 0.4, y + r * 0.5, r, 0, 7); k.fill();
+        k.fillStyle = grey(v | 0, 0.9); k.beginPath(); k.arc(x, y, r, 0, 7); k.fill();
+      });
+    }
+  });
+  // Paving grit: fine speckle, a few stains and hairline cracks.
+  const grit = layer((c, wrap) => {
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * S, y = rnd() * S, r = 10 + rnd() * 40, v = 95 + rnd() * 60;
+      c.fillStyle = grey(v | 0, 0.3); wrap((k) => { k.beginPath(); k.arc(x, y, r, 0, 7); k.fill(); });
+    }
+    for (let i = 0; i < 22; i++) {
+      let x = rnd() * S, y = rnd() * S, a = rnd() * 7;
+      c.strokeStyle = grey(70, 0.55); c.lineWidth = 0.8;
+      const pts = [[x, y]];
+      for (let j = 0; j < 10; j++) { a += (rnd() - 0.5) * 1.2; x += Math.cos(a) * 7; y += Math.sin(a) * 7; pts.push([x, y]); }
+      wrap((k) => { k.beginPath(); k.moveTo(...pts[0]); for (const p of pts) k.lineTo(...p); k.stroke(); });
+    }
+  });
+  const out = new Uint8Array(S * S * 4);
+  for (let i = 0; i < S * S; i++) {
+    // Per-pixel speckle on top of the drawn marks.
+    const n = (rnd() - 0.5);
+    out[i * 4] = grass[i * 4];
+    out[i * 4 + 1] = Math.max(0, Math.min(255, dirt[i * 4] + n * 30));
+    out[i * 4 + 2] = Math.max(0, Math.min(255, grit[i * 4] + n * 60));
+    out[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+  return (detailTex = t);
+}
+
 export function makeGround(world, ground, imagery = null) {
   const { x0, z0, x1, z1 } = world.bounds;
   const tex = new THREE.CanvasTexture(ground.canvas);
@@ -158,11 +233,12 @@ export function makeGround(world, ground, imagery = null) {
     uEdge: { value: C(PALETTE.yard) },
     uLight: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
     // Aerial imagery (USDA NAIP): one low-res texture, or two high-res halves split at uSplit (0..1 down the map).
+    uDetail: { value: detailTexture() },
     uImgA: { value: null }, uImgB: { value: null }, uImg: { value: imagery ? (imagery.b ? 2 : 1) : 0 }, uSplit: { value: imagery?.split ?? 0.5 },
   });
   uniforms.uLight.value.needsUpdate = true;
   if (imagery) {
-    const prep = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
+    const prep = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 16; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
     uniforms.uImgA.value = prep(imagery.a); if (imagery.b) uniforms.uImgB.value = prep(imagery.b);
   }
   const mat = new THREE.ShaderMaterial({
@@ -172,7 +248,7 @@ export function makeGround(world, ground, imagery = null) {
       void main() { ${SHADOW_VERT_MAIN} vec4 wp = modelMatrix * vec4(transformed, 1.0); vWorld = wp.xyz; vGN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `${SHADOW_FRAG_PARS}${GLSL_COMMON}
       varying vec3 vGN;
-      uniform sampler2D uMap, uLight, uImgA, uImgB; uniform vec4 uBounds; uniform vec3 uEdge; uniform float uImg, uSplit;
+      uniform sampler2D uMap, uLight, uImgA, uImgB, uDetail; uniform vec4 uBounds; uniform vec3 uEdge; uniform float uImg, uSplit;
       varying vec3 vWorld;
       void main() {
         vec2 uv = (vWorld.xz - uBounds.xy) / uBounds.zw;
@@ -187,17 +263,30 @@ export function makeGround(world, ground, imagery = null) {
         } else if (uImg > 0.5) alb = texture2D(uImgA, clamp(uv, 0.0, 1.0)).rgb;
         if (uImg > 0.5) {
           // Bright gravel and dry grass blow out under the filmic curve: roll the highlights of the photo off.
-          alb *= mix(1.0, 0.72, smoothstep(0.35, 0.75, dot(alb, vec3(0.333))));
+          alb *= mix(1.0, 0.66, smoothstep(0.3, 0.75, dot(alb, vec3(0.333))));
           // Aerial photo up close: add sub-pixel grass and grit so it doesn't look like a blurry photo underfoot,
           // and fade the outside of the map into the photo's average green.
-          float g = smoothstep(0.02, 0.12, alb.g - max(alb.r, alb.b));            // how "grassy" this pixel is
+          float g = smoothstep(0.04, 0.22, (alb.g - max(alb.r, alb.b)) / (alb.g + 0.01));            // how "grassy" this pixel is
           float d = distance(vWorld, cameraPosition);
           float near = 1.0 - smoothstep(25.0, 90.0, d);
-          // Lawns: pull toward an even, healthy green and add blade-scale variation; dirt and paving keep the photo.
-          float blades = noiseAt(vWorld.xz * 3.1) * 0.5 + noiseAt(vWorld.xz * 7.3 + 1.7) * 0.3 + noiseAt(vWorld.xz * 0.9) * 0.2;
-          vec3 lawn = mix(vec3(0.16, 0.24, 0.07), vec3(0.24, 0.33, 0.1), blades) * (0.85 + 0.3 * n2);
-          alb = mix(alb, mix(alb, lawn, 0.55), g);
-          alb *= mix(1.0, 0.8 + 0.35 * blades, near * (0.4 + 0.6 * g));
+          // Real texture underfoot: tiled grass blades, soil and pebbles, or paving grit, chosen per photo pixel.
+          float warm = smoothstep(0.12, 0.35, (alb.r - alb.b) / (alb.r + 0.01)) * (1.0 - g);           // tan/brown: bare dirt, mulch
+          float wP = max(0.0, 1.0 - g - warm);
+          // Concrete and gravel photograph near-white; real concrete albedo is ~0.4, so cap it and the grit shows.
+          float lumP = dot(alb, vec3(0.333));
+          alb *= mix(1.0, min(1.0, 0.36 / max(lumP, 0.01)), wP);
+          vec2 dp = vWorld.xz;
+          vec4 d1 = texture2D(uDetail, dp / 3.1), d2 = texture2D(uDetail, dp / 11.3 + 0.37);
+          float dG = d1.r * 0.65 + d2.r * 0.35, dD = d1.g * 0.6 + d2.g * 0.4, dPv = d1.b * 0.55 + d2.b * 0.45;
+          float det = 1.0 + ((dG * g + dD * warm + dPv * wP) - 0.502 * (g + warm + wP)) * 2.4;
+          float fade = 1.0 - smoothstep(30.0, 140.0, d);
+          // Lawns: even out the photo's patchiness toward healthy turf; strongest near the player.
+          vec3 lawn = vec3(0.15, 0.23, 0.07) * (0.85 + 0.3 * n2);
+          alb = mix(alb, lawn, g * (0.25 + 0.3 * fade));
+          // Contrast of the detail: grass strongest, paving gentlest; a coarser layer keeps the far field from going flat.
+          float amp = g * 0.9 + warm * 0.75 + wP * 0.8;
+          alb *= mix(1.0, det, fade * amp);
+          alb *= 0.92 + 0.16 * mix(n3, noiseAt(vWorld.xz * 0.11), 0.5) * (1.0 - fade * 0.5);
           far = vec3(0.11, 0.16, 0.06) * (0.85 + 0.3 * n1);
         } else alb *= 0.86 + 0.12 * n2 + 0.12 * n3;
         alb = mix(far, alb, inside);

@@ -9,7 +9,7 @@ Writes  data/world.json (heights, roof colours, trees replaced), data/pack/world
 """
 import glob, gzip, json, math, os, sys
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageEnhance, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P = lambda *a: os.path.join(ROOT, *a)
@@ -246,9 +246,11 @@ if veg is not None:
     a = a * (1 - soft) + fill * soft * 1.05
     img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
     print(f"canopy painted out: {cm.mean()*100:.0f}% of the map", file=sys.stderr)
+# Sharpen the 0.6 m photo a little (it is soft from resampling) so edges of walks, lots and lawns read crisply.
+img = img.filter(ImageFilter.UnsharpMask(radius=1.6, percent=70, threshold=2))
 os.makedirs(P("data", "pack"), exist_ok=True)
-img.crop((0, 0, W, half)).save(P("data", "pack", "ground_hi_0.jpg"), quality=74, optimize=True, progressive=True)
-img.crop((0, half, W, H)).save(P("data", "pack", "ground_hi_1.jpg"), quality=74, optimize=True, progressive=True)
+img.crop((0, 0, W, half)).save(P("data", "pack", "ground_hi_0.jpg"), quality=80, optimize=True, progressive=True)
+img.crop((0, half, W, H)).save(P("data", "pack", "ground_hi_1.jpg"), quality=80, optimize=True, progressive=True)
 img.resize((W // 2, H // 2), Image.LANCZOS).save(P("data", "pack", "ground_lo.jpg"), quality=78, optimize=True, progressive=True)
 world["ground"] = {"mpp": mpp, "w": W, "h": H, "split": half, "x0": x0, "z0": z0}
 
