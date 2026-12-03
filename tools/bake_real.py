@@ -157,6 +157,37 @@ if veg is not None:
         pine = 1 if (h > 17 and cr < h * 0.22) else 0
         trees.append((x, z, h, cr, pine))
     print(f"lidar trees {len(trees)}", file=sys.stderr)
+    # Trunks must stand on open ground. LiDAR finds the crown top, and street trees lean over the road, so trunks
+    # landed in streets and on sidewalks. Move each blocked trunk to the nearest open spot within its crown's reach
+    # (so the crown still overhangs the street, as it does), else drop the tree.
+    from shapely.geometry import LineString as _LS, Polygon as _Poly, Point as _Pt
+    from shapely.ops import unary_union as _uu
+    from shapely.prepared import prep as _prep
+    blk = []
+    for r in world["roads"]:
+        pts = [(r["p"][i] / 10, r["p"][i + 1] / 10) for i in range(0, len(r["p"]), 2)]
+        if len(pts) >= 2: blk.append(_LS(pts).buffer(r["w"] / 20 + (0.9 if r["k"] == "road" else 0.6)))
+    for a_ in world["areas"]:
+        if a_["k"] in ("parking", "plaza", "water", "pitch", "track", "stadium"):
+            rr = [(a_["r"][i] / 10, a_["r"][i + 1] / 10) for i in range(0, len(a_["r"]), 2)]
+            if len(rr) >= 3: blk.append(_Poly(rr).buffer(0.5))
+    for b in world["b"]:
+        rr = [(b["r"][i] / 10, b["r"][i + 1] / 10) for i in range(0, len(b["r"]), 2)]
+        if len(rr) >= 3: blk.append(_Poly(rr).buffer(1.2))
+    BLK = _prep(_uu([g.buffer(0) for g in blk]))
+    moved = dropped = 0; kept = []
+    dirs = [(math.cos(k * math.pi / 8), math.sin(k * math.pi / 8)) for k in range(16)]
+    for (x, z, h, cr, sp) in trees:
+        if not BLK.contains(_Pt(x, z)): kept.append((x, z, h, cr, sp)); continue
+        spot = None
+        for d in np.arange(1.0, min(max(cr, 3.0), 7.0) + 0.01, 0.75):
+            for (ux, uz) in dirs:
+                if not BLK.contains(_Pt(x + ux * d, z + uz * d)): spot = (x + ux * d, z + uz * d); break
+            if spot: break
+        if spot: kept.append((spot[0], spot[1], h, cr, sp)); moved += 1
+        else: dropped += 1
+    trees = kept
+    print(f"trees off paving: moved {moved}, dropped {dropped}, kept {len(trees)}", file=sys.stderr)
     world["trees"] = []
     world["trees_v"] = 2
     world["trees"] = [v for x, z, h, cr, sp in trees for v in (int(round(x * 10)), int(round(z * 10)), sp, int(round(h * 10)), int(round(cr * 10)))]
