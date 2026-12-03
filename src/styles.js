@@ -8,7 +8,7 @@ import { colored, PALETTE, ringCentroid, obbOf } from './world.js';
 import { nearestRoad, clean } from './tailgate.js';
 
 // Facade kinds understood by the facade shader.
-export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12, white: 16, yellow: 8, gallery: 18, blank: 19 };
+export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12, white: 16, yellow: 8, gallery: 18, blank: 19, highrise: 20, slab: 21, piers: 22, midtan: 8 };
 
 const C = {
   historic: { wall: '#b04e36', trim: '#efe3c8', roof: '#b35a3c', roofType: 'tile' },
@@ -22,6 +22,12 @@ const C = {
   yellow: { wall: '#cbb07a', trim: '#e2dccf', roof: '#8c837c' },          // Speight: yellow brick (ECU building history)
   gallery: { wall: '#a24f3a', trim: '#cfc8ba', roof: '#8c837c' },         // Brewster: exits onto exterior walkways on every floor
   blank: { wall: '#9c4b38', trim: '#d8d1c1', roof: '#8c837c' },           // 1970s arts buildings: big brick walls, few windows
+  // West End, from ECU Housing photos: renovated high-rises (red brick, cream-brick top floors, white cornice,
+  // glass ground floor), Fletcher's tan-brick slab with white floor bands, West End Dining's striped piers.
+  highrise: { wall: '#9a4433', trim: '#e6dcc5', roof: '#8c8680' },
+  slab: { wall: '#b98a5f', trim: '#ece8de', roof: '#9a958d' },
+  piers: { wall: '#a24a35', trim: '#e3d6bb', roof: '#a9533a', roofType: 'tile' },
+  midtan: { wall: '#bf9c76', trim: '#e6e0d3', roof: '#8c837c' },          // Rivers (1960s rendering): light brick, stone bands
 };
 
 // [name pattern, style, overrides]
@@ -32,15 +38,24 @@ const TABLE = [
   [/Joyner East/, 'striped', { h: 9.5 }],             // two-story (ECU building history)
   [/Murphy Center|Ward Sports Medicine/, 'white', {}],
   [/^Speight/, 'yellow', { h: 12 }],                    // three stories
-  [/^Brewster/, 'gallery', {}],
-  [/Jenkins Fine Arts|Messick/, 'blank', {}],
+  [/^Brewster/, 'gallery', { h: 15 }],                  // four stories
+  [/Jenkins Fine Arts/, 'blank', { h: 15 }],
+  [/Messick/, 'blank', { h: 11 }],
+  [/^Rivers/, 'midtan', { h: 12 }],
+  [/Fletcher Music|Croatan/, 'blank', { h: 12 }],
+  [/Christianbury/, 'blank', { h: 11 }],
+  [/^Howell/, 'mid', { h: 16 }],
+  [/^Flanagan/, 'mid', { h: 15 }],
+  [/^Bate/, 'mid', { h: 12 }],
   [/Todd Dining Hall/, 'curtain', { h: 11, special: 'dining' }],
-  [/West End Dining Hall/, 'curtain', { h: 10, special: 'dining' }],
+  [/West End Dining Hall/, 'piers', { h: 8, special: 'westEnd' }],
+  [/^(Clement|Greene|White) Residence/, 'highrise', { h: 33 }],   // ten stories
+  [/^Fletcher Residence/, 'slab', { h: 23 }],                      // seven stories
+  [/Garrett Residence/, 'mid', { h: 11 }],                         // three stories
   [/^(Jarvis|Fleming|Cotten|Ragsdale|Graham|Spilman|Whichard|Wright Annex|Mamie Jenkins|Old Cafeteria|Erwin|Austin|Redditt|Bloxton)/, 'historic', {}],
   [/^(Whichard Annex|Rawl Annex)/, 'historic', { h: 9 }],
   [/Life Sciences|Science and Technology|Eakin|Ballard/, 'curtain', {}],
   [/College Hill Suites|Legacy Residence|Tyler Residence/, 'hill', {}],
-  [/^(Clement|Greene) Residence/, 'tower', {}],
   [/Howell|^Rawl Building|^Bate|Flanagan|Christianbury|Minges|Jenkins Fine Arts|Messick|Rivers|Fletcher Music|Mendenhall|Croatan|Student Health|Building 43|Murphy|Ward Sports|Garrett|Fletcher Residence|White Residence|Umstead|Slay|Jones Residence|Scott Residence|Parking|Police|Career/, 'mid', {}],
 ];
 
@@ -332,12 +347,36 @@ function dining(world, b, s, collider) {
   return g;
 }
 
+// West End Dining Hall (2010s photo): white pergolas on brick piers along the walks, a white entry canopy.
+function westEnd(world, b, s, collider) {
+  const g = new THREE.Group();
+  const e = frontEdge(world, b); if (!e) return g;
+  const P = [];
+  const at = (geo, along, out, y) => { geo.rotateY(Math.atan2(e.nx, e.nz)); geo.translate(e.mx + e.tx * along + e.nx * out, y, e.mz + e.tz * along + e.nz * out); return geo; };
+  const len = Math.min(e.L * 0.9, 34);
+  for (const side of [-1, 1]) {
+    const a0 = side * (len / 2 - 4);
+    for (const o of [2.2, 5.4]) {
+      P.push(colored(at(new THREE.BoxGeometry(0.7, 3.0, 0.7), a0, o, 1.5), '#a24a35'));
+      P.push(colored(at(new THREE.BoxGeometry(0.75, 0.25, 0.75), a0, o, 1.1), '#e3d6bb'));
+      collider.addCircle(e.mx + e.tx * a0 + e.nx * o, e.mz + e.tz * a0 + e.nz * o, 0.5);
+    }
+    P.push(colored(at(new THREE.BoxGeometry(0.35, 0.35, 5.0), a0 - 0.35, 3.8, 3.15), '#f6f4ef'));
+    P.push(colored(at(new THREE.BoxGeometry(0.35, 0.35, 5.0), a0 + 0.35, 3.8, 3.15), '#f6f4ef'));
+    for (let k = 0; k < 7; k++) P.push(colored(at(new THREE.BoxGeometry(2.6, 0.22, 0.16), a0, 1.6 + k * 0.75, 3.42), '#f6f4ef'));
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+  g.add(lettering('WEST END DINING HALL', e, s.h - 1.4, Math.min(14, e.L * 0.5), 0.9, { out: 0.2, fg: '#3a2552', bg: '#e3d6bb' }));
+  return g;
+}
+
 export function buildSpecials(world, styles, collider) {
   const group = new THREE.Group(); group.name = 'specials';
   const updates = [];
   for (const b of world.buildings) {
     const s = styles.get(b.id); if (!s || !s.special) continue;
-    const fn = { studentCenter, joyner, dining }[s.special];
+    const fn = { studentCenter, joyner, dining, westEnd }[s.special];
     const g = fn(world, b, s, collider);
     group.add(g); if (g.userData.update) updates.push(g.userData.update);
   }

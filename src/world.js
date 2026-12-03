@@ -172,6 +172,9 @@ const FACADE = {
   16: [4.4, 1.5, 1.4, 3.0],  // white panels with full-height glass (Murphy Center)
   18: [3.6, 3.0, 1.6, 2.2],  // Brewster: exterior walkway on every floor
   19: [3.8, 9.0, 0.7, 2.6],  // 1970s arts: brick with sparse slit windows
+  20: [3.0, 3.1, 0.9, 1.4],  // West End high-rises
+  21: [3.1, 4.2, 1.0, 1.3],  // Fletcher: window columns with cream spandrel panels
+  22: [4.0, 4.6, 2.2, 2.6],  // West End Dining: striped brick piers, big windows
   6: [4.0, 3.4, 1.0, 1.9],   // historic: 6-over-6 sash windows with stone sills and lintels
   7: [3.6, 6.0, 0.9, 2.6],   // striped brick (Joyner): narrow slots
   8: [3.6, 1.6, 1.0, 1.4],   // mid-century: ribbon windows between concrete floor bands
@@ -664,6 +667,40 @@ export function facadeMaterial() {
               bool fr = abs(fx) < ww * 0.5 + 0.08 && fy > 0.82 && fy < 0.98 + wh && inBody;
               if (fr) alb = vec3(0.92);
               if (abs(fx) < ww * 0.5 && fy > 0.9 && fy < 0.9 + wh && inBody) { glass = true; gy = (fy - 0.9) / wh; }
+            } else if (kind > 21.5) {     // West End Dining: brick piers banded in cream stone, tall windows between
+              float pier = fract(vWall.x / 4.6) * 4.6;
+              bool isPier = pier < 1.1;
+              if (isPier && (fract(y / 1.3) < 0.18 || y < 0.6)) alb = vTrim;
+              if (!isPier && y > 0.5 && y < top - 1.0) {
+                if (abs(y - 3.4) < 0.25 || top - y < 1.4) alb = vTrim;
+                else if (fract(vWall.x / 1.15) < 0.06 || abs(y - 1.8) < 0.04) alb = vec3(0.92);
+                else { glass = true; gy = y / top; }
+              }
+              if (top - y < 0.5) alb = vTrim;
+            } else if (kind > 20.5) {     // Fletcher: tan brick, white band at each floor, window + cream panel columns
+              float fy2 = fract(y / fh) * fh;
+              if (fy2 < 0.22 && y > 1.0) alb = vTrim;
+              float c2 = fract(vWall.x / sp) * sp;
+              if (c2 > 1.4 && c2 < 2.4 && y > 1.0 && y < top - 0.4) {
+                if (fy2 > 0.3 && fy2 < 1.3) alb = vec3(0.9, 0.88, 0.82);                         // cream panel below
+                else if (fy2 >= 1.3 && fy2 < 2.85) { glass = true; gy = (fy2 - 1.3) / 1.55; if (fy2 > 2.55 && abs(c2 - 1.9) < 0.3) { glass = false; alb = vec3(0.93); } }  // window, AC unit at top
+              }
+              if (top - y < 0.35) alb = vec3(0.86);
+            } else if (kind > 19.5) {     // West End high-rises: red brick, cream brick top floors, white cornice,
+              // cream brick piers every few bays, a glass ground floor and a stone base
+              float topBand = top - 9.5;
+              float pierX = fract(vWall.x / 15.5) * 15.5;
+              bool cream = y > topBand || pierX < 1.6;
+              if (cream) alb = vTrim * (0.95 + 0.05 * noiseAt(vec2(vWall.x, y) * 0.3));
+              if (abs(y - topBand) < 0.25 || top - y < 0.9) alb = vec3(0.95, 0.95, 0.93);
+              if (y < 4.4) {
+                alb = vec3(0.55, 0.53, 0.5);
+                float bay = fract(vWall.x / 6.0) * 6.0;
+                if (bay > 0.7 && y > 0.4 && y < 3.9) { if (fract(vWall.x / 1.5) < 0.05 || abs(y - 2.6) < 0.05) alb = vec3(0.85); else { glass = true; gy = y / 4.4; } }
+              } else if (abs(fx) < ww * 0.5 && fy > 0.9 && fy < 0.9 + wh && y < top - 1.2) {
+                glass = true; gy = (fy - 0.9) / wh;
+                if (fy > 0.9 + wh - 0.38 && abs(fx) < ww * 0.32) { glass = false; alb = vec3(0.92); }   // window AC unit
+              }
             } else if (kind > 18.5) {     // 1970s arts buildings: blank brick, a concrete fascia, sparse tall slits
               if (top - y < 1.4) alb = vTrim;
               else if (y < 0.6) alb = vTrim * 0.85;
