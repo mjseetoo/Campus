@@ -250,6 +250,30 @@ export class GameDay {
       }
     }
     addPropMeshes(this.group, out, null);
+    // Grill smoke: soft sprites rising and drifting from every other tailgate (animated in the vertex shader).
+    const sp = [], seeds = [];
+    this.spots.forEach((s, i) => { if (i % 2) return; for (let k = 0; k < 14; k++) { sp.push(s.x + 1.2, H(s.x, s.z) + 0.9, s.z - 0.6); seeds.push(k / 14 + (i % 7) * 0.13); } });
+    if (sp.length) {
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+      sg.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 1));
+      const smoke = new THREE.Points(sg, new THREE.ShaderMaterial({
+        uniforms: { uTime: U.uTime, uNight: U.uNight }, transparent: true, depthWrite: false,
+        vertexShader: `attribute float aSeed; uniform float uTime; varying float vA;
+          void main() {
+            float t = fract(uTime * 0.12 + aSeed);
+            vec3 p = position + vec3(sin(aSeed * 40.0 + uTime * 0.3) * 0.8 + t * 3.0, t * 7.0, cos(aSeed * 31.0) * 0.6 + t * 1.5);
+            vA = (1.0 - t) * smoothstep(0.0, 0.08, t) * 0.32;
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_PointSize = (1.6 + t * 5.0) * 260.0 / -mv.z;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `uniform float uNight; varying float vA;
+          void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
+            gl_FragColor = vec4(mix(vec3(0.82, 0.8, 0.78), vec3(0.35, 0.33, 0.4), uNight), vA * smoothstep(0.5, 0.1, d)); }`,
+      }));
+      smoke.frustumCulled = false; this.group.add(smoke);
+    }
     const flagGeo = (hex) => mergeGeometries([clean(colored(new THREE.CylinderGeometry(0.04, 0.05, 6.5, 5).translate(0, 3.25, 0), '#d8d8dc')), clean(colored(new THREE.BoxGeometry(0.03, 1.0, 1.6).translate(0, 5.8, 0.82), hex))]);
     const vmat = litMaterial({ vertexColors: true });
     // Flags ringing the stadium too.
@@ -397,6 +421,38 @@ export function buildDowntown(world, shops) {
   group.add(signs);
   lineCrowd.build(null);
   const night = new THREE.Group(); night.add(lineCrowd.group);
+  // String lights zig-zagging across the bar streets, every ~24 m where there are storefronts.
+  const bulbs = [], poles = [];
+  const shopPts = shops.map(({ e }) => [e.mx, e.mz]);
+  const nearShop = (x, z) => shopPts.some(([a, b]) => Math.hypot(a - x, b - z) < 45);
+  for (const r of world.roads) {
+    if (r.k !== 'road' || !DOWNTOWN_ST.test(r.name || '')) continue;
+    let acc = 0, n = 0;
+    for (let i = 0; i < r.pts.length - 2; i += 2) {
+      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3], L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.1) continue;
+      const nx = -(bz - az) / L, nz = (bx - ax) / L, ux = (bx - ax) / L, uz = (bz - az) / L, half = r.w / 2 + 1.8;
+      while (acc < L) {
+        const cx = ax + ux * acc, cz = az + uz * acc;
+        if (nearShop(cx, cz)) {
+          const zig = (n++ % 2 ? 1 : -1) * 6;
+          const p0 = [cx + nx * half, cz + nz * half], p1 = [cx - nx * half + ux * zig, cz - nz * half + uz * zig];
+          poles.push(M4(p0[0], 0, p0[1]), M4(p1[0], 0, p1[1]));
+          for (let k = 0; k <= 16; k++) {
+            const t = k / 16, x = p0[0] + (p1[0] - p0[0]) * t, z = p0[1] + (p1[1] - p0[1]) * t;
+            bulbs.push(M4(x, 6.2 - Math.sin(t * Math.PI) * 1.1, z, 0, 2.4));
+          }
+        }
+        acc += 24;
+      }
+      acc -= L;
+    }
+  }
+  if (bulbs.length) {
+    const G = propGeos();
+    const pole = clean(colored(new THREE.CylinderGeometry(0.06, 0.08, 6.4, 6).translate(0, 3.2, 0), '#2c2c30'));
+    night.add(inst(pole, litMaterial({ vertexColors: true }), poles), inst(G.bulb, litMaterial({ vertexColors: true, emissiveNight: true }), bulbs, false));
+  }
   group.add(night);
   return { group, night, spots, sources, count: shops.length };
 }

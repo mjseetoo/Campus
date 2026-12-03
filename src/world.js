@@ -175,6 +175,8 @@ export function makeGround(world, ground, imagery = null) {
           alb = cuv.y < uSplit ? texture2D(uImgA, vec2(cuv.x, cuv.y / uSplit)).rgb : texture2D(uImgB, vec2(cuv.x, (cuv.y - uSplit) / (1.0 - uSplit))).rgb;
         } else if (uImg > 0.5) alb = texture2D(uImgA, clamp(uv, 0.0, 1.0)).rgb;
         if (uImg > 0.5) {
+          // Bright gravel and dry grass blow out under the filmic curve: roll the highlights of the photo off.
+          alb *= mix(1.0, 0.72, smoothstep(0.35, 0.75, dot(alb, vec3(0.333))));
           // Aerial photo up close: add sub-pixel grass and grit so it doesn't look like a blurry photo underfoot,
           // and fade the outside of the map into the photo's average green.
           float g = smoothstep(0.02, 0.12, alb.g - max(alb.r, alb.b));            // how "grassy" this pixel is

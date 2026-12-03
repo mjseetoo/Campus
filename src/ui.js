@@ -34,6 +34,9 @@ export class UI {
     this.el.buzz.style.transform = `scaleX(${v / 100})`;
     this.el.buzzWrap.classList.toggle('hot', v > 70);
     document.documentElement.style.setProperty('--buzz', (v / 100).toFixed(3));
+    const b = Math.max(0, v - 25) / 75;
+    const c = document.querySelector('#c');
+    if (c) c.style.filter = b > 0.01 ? `blur(${(b * b * 2.2).toFixed(2)}px) saturate(${(1 + b * 0.35).toFixed(2)}) sepia(${(b * 0.18).toFixed(2)})` : '';
   }
   stats(tg) {
     this.el.stats.textContent = `🍺 ${tg.count}  ·  shotguns ${tg.shotguns}${tg.best ? `  ·  best ${tg.best}s` : ''}`;
