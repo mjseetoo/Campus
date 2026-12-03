@@ -193,7 +193,7 @@ export class Chatter {
       }
     }
     // Position and expire.
-    const W = innerWidth, H = innerHeight;
+    const SW = innerWidth, SH = innerHeight;   // not H: that's the terrain height function
     this.active = this.active.filter((a) => {
       a.life -= dt;
       const gone = a.life <= 0 || !enabled || Math.hypot(a.w.x - player.pos.x, a.w.z - player.pos.z) > 22;
@@ -201,7 +201,7 @@ export class Chatter {
       this.v.set(a.w.x, 2.15 + H(a.w.x, a.w.z), a.w.z).project(camera);
       const vis = this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       a.el.style.opacity = vis ? '' : '0';
-      a.el.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`;
+      a.el.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * SW}px, ${(-this.v.y * 0.5 + 0.5) * SH}px) translate(-50%, -100%)`;
       return true;
     });
   }

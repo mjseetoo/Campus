@@ -423,9 +423,12 @@ async function main() {
     else if (ms < 14 && scale < 1) { scale = Math.min(1, scale + 0.05); resize(); }
   };
 
+  let stepErr = false;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
-    step(dt); render(); autoTune(dt);
+    // One bad frame must never freeze the game: log it once and keep rendering.
+    try { step(dt); } catch (e) { if (!stepErr) { stepErr = true; console.error(e); } }
+    render(); autoTune(dt);
   });
 
   // ---------------------------------------------------------------- debug handles (console)
