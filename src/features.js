@@ -130,11 +130,11 @@ export class Carts {
     return true;
   }
   enter(c, player) {
-    this.riding = c; c.home = false; player.ch.sit = true; this.savedDist = player.dist; player.camYaw = c.h;
+    this.riding = c; c.home = false; player.ch.sit = true; document.body.classList.add('riding'); this.savedDist = player.dist; player.camYaw = c.h;
     this.audio.horn(); this.ui.banner('Golf cart', 'W/S drive · A/D steer · Space horn · E hop out');
   }
   exit(player) {
-    const c = this.riding; this.riding = null; c.v = 0;
+    const c = this.riding; this.riding = null; c.v = 0; document.body.classList.remove('riding');
     player.ch.sit = false; player.dist = this.savedDist || 4.6;
     player.place(c.x + Math.cos(c.h) * 1.8, c.z - Math.sin(c.h) * 1.8, c.h);
     this.col.resolve(player.pos, 0.34);

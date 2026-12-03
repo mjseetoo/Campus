@@ -251,7 +251,7 @@ for i, w in ways.items():
     if hw == "footway" and t.get("footway") == "sidewalk":
         k = "side"
     roads.append({"k": k, "w": dm(width), "p": [v for xy in ls.coords for v in (dm(xy[0]), dm(xy[1]))],
-                  "n": t.get("name", "")})
+                  "n": t.get("name", ""), **({"o": 1} if t.get("oneway") in ("yes", "1", "-1", "true") or t.get("junction") == "roundabout" else {})})
     road_geoms.append(ls.buffer(width / 2 + 0.6, cap_style=2))
     if t.get("name") and k == "road":
         named.append((t["name"], ls.buffer(width / 2 + 3), 3))

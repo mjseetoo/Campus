@@ -9,7 +9,7 @@ import { buildProps, Tailgate, safeGet, safeSet } from './tailgate.js';
 import { Input, Player } from './player.js';
 import { UI, MiniMap, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
-import { setTerrain, setMeshGrid, H } from './terrain.js';
+import { setTerrain, setMeshGrid, cutUnder, H } from './terrain.js';
 import { Walkers, Chatter } from './walkers.js';
 import { campusStyles, buildSigns, buildSpecials } from './styles.js';
 import { Franlitty, Achievements, Carts, GameDay, selectStorefronts, buildDowntown, pickLateParties, buildLateParties, FlagHunt, BeerPong } from './features.js';
@@ -93,6 +93,11 @@ async function main() {
   const world = decodeWorld(pack.world);
   // One ground surface for drawing and for standing on (4 m desktop High, 6 m Medium, 8 m Low / phones).
   setMeshGrid(world.bounds, isPhone || qual0 === 'low' ? 8 : qual0 === 'medium' ? 6 : 4);
+  {
+    const segs = [];
+    for (const r of world.roads) for (let i = 0; i < r.pts.length - 2; i += 2) segs.push([r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3], r.w / 2]);
+    cutUnder(segs, world.areas.filter((a) => a.k === 'parking' || a.k === 'plaza').map((a) => a.ring));
+  }
   const im = pack.images;
   const imagery = im['ground_hi_0.jpg'] ? { a: new THREE.Texture(im['ground_hi_0.jpg']), b: new THREE.Texture(im['ground_hi_1.jpg']), split: pack.world.ground.split / pack.world.ground.h }
     : im['ground_lo.jpg'] ? { a: new THREE.Texture(im['ground_lo.jpg']) } : null;

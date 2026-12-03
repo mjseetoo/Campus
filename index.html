@@ -126,6 +126,7 @@
   .tbtns button { width: 62px; height: 62px; padding: 0; font-size: 26px; background: var(--panel); }
   .tbtns .needs, .tbtns .needs-pong { display: none; }
   body.can-act .tbtns .needs { display: block; }
+  body.riding .tbtns [data-act=shotgun], body.riding .tbtns [data-act=pong] { display: none !important; }
   body.can-pong .tbtns .needs-pong { display: block; }
   body.touch #minimap { width: 128px; height: 128px; }
   body.touch #prompt { bottom: calc(160px + var(--sb)); }

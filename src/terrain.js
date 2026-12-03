@@ -22,8 +22,40 @@ export function setMeshGrid(b, cell) {
   const nx = Math.ceil((b.x1 - b.x0) / cell), nz = Math.ceil((b.z1 - b.z0) / cell);
   const dx = (b.x1 - b.x0) / nx, dz = (b.z1 - b.z0) / nz, h = new Float32Array((nx + 1) * (nz + 1));
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) h[j * (nx + 1) + i] = rawH(b.x0 + i * dx, b.z0 + j * dz);
-  M = { nx, nz, dx, dz, x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, h };
+  M = { nx, nz, dx, dz, x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, h, hr: h.slice() };
   return M;
+}
+
+// The drawn ground dips slightly under roads, walks and lots so it can never poke through them; H() (what you
+// stand on) keeps the true surface. segs: [ax, az, bx, bz, halfWidth]; rings: closed polygons (lots, plazas).
+export function cutUnder(segs, rings, depth = 0.18) {
+  if (!M) return;
+  const W = M.nx + 1, reach = Math.max(M.dx, M.dz) * 0.75;
+  const lower = (i, j) => { const k = j * W + i; M.hr[k] = Math.min(M.hr[k], M.h[k] - depth); };
+  for (const [ax, az, bx, bz, hw] of segs) {
+    const r = hw + reach, i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - M.x0) / M.dx)), i1 = Math.min(M.nx, Math.ceil((Math.max(ax, bx) + r - M.x0) / M.dx));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - M.z0) / M.dz)), j1 = Math.min(M.nz, Math.ceil((Math.max(az, bz) + r - M.z0) / M.dz));
+    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-6;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = M.x0 + i * M.dx, z = M.z0 + j * M.dz;
+      let t = ((x - ax) * dx + (z - az) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r) lower(i, j);
+    }
+  }
+  for (const ring of rings) {
+    let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+    for (let q = 0; q < ring.length; q += 2) { a = Math.min(a, ring[q]); b = Math.max(b, ring[q]); c = Math.min(c, ring[q + 1]); d = Math.max(d, ring[q + 1]); }
+    for (let j = Math.max(0, Math.floor((c - reach - M.z0) / M.dz)); j <= Math.min(M.nz, Math.ceil((d + reach - M.z0) / M.dz)); j++)
+      for (let i = Math.max(0, Math.floor((a - reach - M.x0) / M.dx)); i <= Math.min(M.nx, Math.ceil((b + reach - M.x0) / M.dx)); i++) {
+        const x = M.x0 + i * M.dx, z = M.z0 + j * M.dz;
+        let ins = false;
+        for (let p = 0, n = ring.length / 2, q = n - 1; p < n; q = p++) {
+          const xi = ring[2 * p], zi = ring[2 * p + 1], xj = ring[2 * q], zj = ring[2 * q + 1];
+          if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins;
+        }
+        if (ins) lower(i, j);
+      }
+  }
 }
 export function meshGrid() { return M; }
 

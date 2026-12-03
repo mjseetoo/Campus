@@ -31,7 +31,7 @@ export function decodeWorld(w) {
     buildings: w.b.map((r) => ({ ring: d(r.r), h: (r.lh || r.h) / 10, lidar: !!r.lh, ridge: r.lr ? r.lr / 10 : null, rc: r.rc || null, cls: r.c, v: r.v, roof: r.f, name: r.n >= 0 ? w.names[r.n] : null, obb: r.o ? d(r.o) : null, holes: (r.hl || []).map(d), grid: !!r.g, party: !!r.party, id: r.id })),
     areas: w.areas.map((a) => ({ k: a.k, ring: d(a.r), holes: (a.h || []).map(d), wl: a.wl })),
     rivers: w.rivers.map((r) => ({ w: r.w / 10, pts: d(r.p) })),
-    roads: w.roads.map((r) => ({ k: r.k, w: r.w / 10, pts: d(r.p), name: r.n })),
+    roads: w.roads.map((r) => ({ k: r.k, w: r.w / 10, pts: d(r.p), name: r.n, oneway: !!r.o })),
     trees: w.trees,
     places: w.places.map((p) => ({ name: p.n, imp: p.i, area: p.a, ring: d(p.r) })),
     coolers: w.coolers.map((c) => ({ x: c[0] / 10, z: c[1] / 10, kind: c[2] })),
@@ -115,7 +115,7 @@ function terrainGeometry(b) {
   const pos = [], idx = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = b.x0 + (b.x1 - b.x0) * i / nx, z = b.z0 + (b.z1 - b.z0) * j / nz;
-    pos.push(x, M ? M.h[j * (nx + 1) + i] : 0, z);
+    pos.push(x, M ? M.hr[j * (nx + 1) + i] : 0, z);
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const a = j * (nx + 1) + i, c = a + nx + 1;
@@ -1208,7 +1208,7 @@ export function buildRoads(world, places = null) {
   const layerOf = (k) => { const b = k % 10; return b === 3 ? 0 : b === 0 ? 1 : b === 6 ? 3 : b === 5 ? 4 : 2; };
   let J0 = -1e6, J1 = 1e6;
   // Every vertex sits on the terrain (plus its small layer offset).
-  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y + 0.04 + H(x, z), z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
+  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y + 0.06 + H(x, z), z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
   // Long segments are split so the strip follows the ground between OSM nodes.
   const densify = (pts, maxLen) => {
     const out = [pts[0], pts[1]];
@@ -1247,17 +1247,27 @@ export function buildRoads(world, places = null) {
       L.push([p[2 * i] + nx, p[2 * i + 1] + nz]); R.push([p[2 * i] - nx, p[2 * i + 1] - nz]);
       L2.push([p[2 * i + 2] + nx, p[2 * i + 3] + nz]); R2.push([p[2 * i + 2] - nx, p[2 * i + 3] - nz]);
     }
+    const W = r.oneway && k === 0 ? -r.w : r.w;     // negative width tells the shader "one-way"
+    // Round disc (joins and end caps), in rings no wider than 2 m so it follows the ground.
+    const disc = (cx, cz, yy, vv) => {
+      const S = 12, NR = Math.max(1, Math.ceil(hw / 2));
+      for (let s2 = 0; s2 < S; s2++) {
+        const a0 = s2 / S * Math.PI * 2, a1 = (s2 + 1) / S * Math.PI * 2;
+        for (let q = 0; q < NR; q++) {
+          const r0 = hw * q / NR, r1 = hw * (q + 1) / NR;
+          const P = (rr, a) => [cx + Math.cos(a) * rr, cz + Math.sin(a) * rr];
+          const [p00, p01, p10, p11] = [P(r0, a0), P(r0, a1), P(r1, a0), P(r1, a1)];
+          if (q === 0) { push(cx, yy, cz, 0, vv, k + 10, W); push(p11[0], yy, p11[1], 1, vv, k + 10, W); push(p10[0], yy, p10[1], 1, vv, k + 10, W); continue; }
+          push(p00[0], yy, p00[1], 1, vv, k + 10, W); push(p11[0], yy, p11[1], 1, vv, k + 10, W); push(p10[0], yy, p10[1], 1, vv, k + 10, W);
+          push(p00[0], yy, p00[1], 1, vv, k + 10, W); push(p01[0], yy, p01[1], 1, vv, k + 10, W); push(p11[0], yy, p11[1], 1, vv, k + 10, W);
+        }
+      }
+    };
     for (let i = 1; i < n - 1; i++) {
       const ax = p[2 * i] - p[2 * i - 2], az = p[2 * i + 1] - p[2 * i - 1], bx = p[2 * i + 2] - p[2 * i], bz = p[2 * i + 3] - p[2 * i + 1];
       const c = (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1);
       if (c > 0.995) continue;                       // nearly straight: the strips already meet
-      const cx = p[2 * i], cz = p[2 * i + 1], S = 10;
-      for (let s2 = 0; s2 < S; s2++) {
-        const a0 = s2 / S * Math.PI * 2, a1 = (s2 + 1) / S * Math.PI * 2;
-        push(cx, y - 0.0005, cz, 0, V[i], k + 10, r.w);
-        push(cx + Math.cos(a1) * hw, y - 0.0005, cz + Math.sin(a1) * hw, 1, V[i], k + 10, r.w);
-        push(cx + Math.cos(a0) * hw, y - 0.0005, cz + Math.sin(a0) * hw, 1, V[i], k + 10, r.w);
-      }
+      disc(p[2 * i], p[2 * i + 1], y - 0.0005, V[i]);
     }
     const isJ = (i) => k === 0 && (jcount.get(jkey(p[2 * i], p[2 * i + 1])) || 0) >= 2;
     for (let i = 0; i < n - 1; i++) {
@@ -1273,20 +1283,19 @@ export function buildRoads(world, places = null) {
         const nr = nearRoad((p[2 * i] + p[2 * i + 2]) / 2, (p[2 * i + 1] + p[2 * i + 3]) / 2);
         if (nr && nr.d < nr.w / 2 - 0.2 && sl < nr.w + 8 && Math.abs((sx * nr.ux + sz * nr.uz) / sl) < 0.5) { ks = 6; ys = 0.066 + ((ri * 7 + i) % 40) * 0.0004; }
       }
-      push(a[0], ys, a[1], -1, V[i], ks, r.w); push(d[0], ys, d[1], 1, V[i + 1], ks, r.w); push(b[0], ys, b[1], 1, V[i], ks, r.w);
-      push(a[0], ys, a[1], -1, V[i], ks, r.w); push(c[0], ys, c[1], -1, V[i + 1], ks, r.w); push(d[0], ys, d[1], 1, V[i + 1], ks, r.w);
+      // Split across the width into bands no wider than 2 m, so a wide street follows the ground's shape.
+      const NB = Math.max(1, Math.ceil(r.w / 2));
+      for (let q = 0; q < NB; q++) {
+        const t0 = q / NB, t1 = (q + 1) / NB, u0 = -1 + 2 * t0, u1 = -1 + 2 * t1;
+        const A0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0], A1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+        const C0 = [c[0] + (d[0] - c[0]) * t0, c[1] + (d[1] - c[1]) * t0], C1 = [c[0] + (d[0] - c[0]) * t1, c[1] + (d[1] - c[1]) * t1];
+        push(A0[0], ys, A0[1], u0, V[i], ks, W); push(C1[0], ys, C1[1], u1, V[i + 1], ks, W); push(A1[0], ys, A1[1], u1, V[i], ks, W);
+        push(A0[0], ys, A0[1], u0, V[i], ks, W); push(C0[0], ys, C0[1], u0, V[i + 1], ks, W); push(C1[0], ys, C1[1], u1, V[i + 1], ks, W);
+      }
     }
     J0 = -1e6; J1 = 1e6;
     // Round caps fill the gaps at junctions.
-    for (const i of [0, n - 1]) {
-      const cx = p[2 * i], cz = p[2 * i + 1], S = 10;
-      for (let s = 0; s < S; s++) {
-        const a0 = s / S * Math.PI * 2, a1 = (s + 1) / S * Math.PI * 2;
-        push(cx, y - 0.001, cz, 0, V[i], k + 10, r.w);
-        push(cx + Math.cos(a1) * hw, y - 0.001, cz + Math.sin(a1) * hw, 1, V[i], k + 10, r.w);
-        push(cx + Math.cos(a0) * hw, y - 0.001, cz + Math.sin(a0) * hw, 1, V[i], k + 10, r.w);
-      }
-    }
+    for (const i of [0, n - 1]) disc(p[2 * i], p[2 * i + 1], y - 0.001, V[i]);
   });
   // Parking lots (asphalt with painted stalls) and brick plazas, as polygons in world space.
   for (const a of world.areas) {
@@ -1342,7 +1351,8 @@ export function buildRoads(world, places = null) {
         // Inside a junction the road is plain asphalt: no kerb stripes or lane lines from either road.
         float dj = min(vUV.y - vInfo.z, vInfo.w - vUV.y);
         float inJ = 1.0 - step(vInfo.y * 0.5 + 2.5, dj);
-        float w = vInfo.y, u = vUV.x, v = vUV.y, au = abs(u);
+        float w = abs(vInfo.y), u = vUV.x, v = vUV.y, au = abs(u);
+        bool oneway = vInfo.y < 0.0;
         float n1 = noiseAt(vWorld.xz * 0.37), n2 = noiseAt(vWorld.xz * 1.9);
         vec3 alb;
         if (k < 0.5) {
@@ -1352,11 +1362,20 @@ export function buildRoads(world, places = null) {
           if (cap < 0.5 && inJ < 0.5) {
             float px = 1.0 / max(w * 0.5, 0.5);                 // metres -> u units
             if (au > 1.0 - 0.25 * px) alb = vec3(0.55, 0.52, 0.47);
-            if (w >= 9.0 && au > 1.0 - 0.75 * px && au < 1.0 - 0.6 * px) alb = vec3(0.8);
+            if (!oneway && w >= 9.0 && au > 1.0 - 0.75 * px && au < 1.0 - 0.6 * px) alb = vec3(0.8);
             // Double yellow centre line on two-way streets, dashed white lane lines on wide ones.
             float um = u * w * 0.5;
-            if (w >= 6.5 && abs(abs(um) - 0.14) < 0.055) alb = vec3(0.85, 0.66, 0.12);
-            if (w >= 12.0 && abs(abs(um) - w * 0.25) < 0.06 && fract(v / 9.0) < 0.35) alb = vec3(0.8);
+            if (oneway) {
+              // One carriageway of a divided road (10th St, Charles Blvd...): yellow edge line on the median side,
+              // white edge on the kerb side, dashed white lines between lanes. No double yellow.
+              if (abs(um + w * 0.5 - 0.45) < 0.06) alb = vec3(0.85, 0.66, 0.12);
+              if (abs(um - w * 0.5 + 0.45) < 0.06) alb = vec3(0.8);
+              float lanes = max(1.0, floor(w / 3.3)), lw = w / lanes, lp = (um + w * 0.5) / lw;
+              if (lanes > 1.5 && abs(lp - floor(lp + 0.5)) * lw < 0.06 && lp > 0.5 && lp < lanes - 0.5 && fract(v / 9.0) < 0.35) alb = vec3(0.8);
+            } else {
+              if (w >= 6.5 && abs(abs(um) - 0.14) < 0.055) alb = vec3(0.85, 0.66, 0.12);
+              if (w >= 12.0 && abs(abs(um) - w * 0.25) < 0.06 && fract(v / 9.0) < 0.35) alb = vec3(0.8);
+            }
           }
         } else if (k < 2.5) {
           // Concrete walks: expansion joints every ~1.6 m, slightly darker edges, warm on campus paths.
