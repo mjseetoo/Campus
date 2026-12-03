@@ -27,7 +27,7 @@ export function decodeWorld(w) {
   const b = w.bounds.map((v) => v / 10);
   return {
     raw: w, bounds: { x0: b[0], z0: b[1], x1: b[2], z1: b[3] },
-    buildings: w.b.map((r) => ({ ring: d(r.r), h: r.h / 10, cls: r.c, v: r.v, roof: r.f, name: r.n >= 0 ? w.names[r.n] : null, obb: r.o ? d(r.o) : null, holes: (r.hl || []).map(d), grid: !!r.g, party: !!r.party, id: r.id })),
+    buildings: w.b.map((r) => ({ ring: d(r.r), h: (r.lh || r.h) / 10, lidar: !!r.lh, ridge: r.lr ? r.lr / 10 : null, rc: r.rc || null, cls: r.c, v: r.v, roof: r.f, name: r.n >= 0 ? w.names[r.n] : null, obb: r.o ? d(r.o) : null, holes: (r.hl || []).map(d), grid: !!r.g, party: !!r.party, id: r.id })),
     areas: w.areas.map((a) => ({ k: a.k, ring: d(a.r), holes: (a.h || []).map(d) })),
     rivers: w.rivers.map((r) => ({ w: r.w / 10, pts: d(r.p) })),
     roads: w.roads.map((r) => ({ k: r.k, w: r.w / 10, pts: d(r.p), name: r.n })),
@@ -106,7 +106,7 @@ export function paintGround(world, quality, opts = {}) {
   return { canvas: cv, scale: s };
 }
 
-export function makeGround(world, ground) {
+export function makeGround(world, ground, imagery = null) {
   const { x0, z0, x1, z1 } = world.bounds;
   const tex = new THREE.CanvasTexture(ground.canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -117,15 +117,21 @@ export function makeGround(world, ground) {
     uBounds: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) },
     uEdge: { value: C(PALETTE.yard) },
     uLight: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) },
+    // Aerial imagery (USDA NAIP): one low-res texture, or two high-res halves split at uSplit (0..1 down the map).
+    uImgA: { value: null }, uImgB: { value: null }, uImg: { value: imagery ? (imagery.b ? 2 : 1) : 0 }, uSplit: { value: imagery?.split ?? 0.5 },
   });
   uniforms.uLight.value.needsUpdate = true;
+  if (imagery) {
+    const prep = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
+    uniforms.uImgA.value = prep(imagery.a); if (imagery.b) uniforms.uImgB.value = prep(imagery.b);
+  }
   const mat = new THREE.ShaderMaterial({
     uniforms, lights: true,
     vertexShader: `${SHADOW_VERT_PARS}
       varying vec3 vWorld;
       void main() { ${SHADOW_VERT_MAIN} vec4 wp = modelMatrix * vec4(transformed, 1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `${SHADOW_FRAG_PARS}${GLSL_COMMON}
-      uniform sampler2D uMap, uLight; uniform vec4 uBounds; uniform vec3 uEdge;
+      uniform sampler2D uMap, uLight, uImgA, uImgB; uniform vec4 uBounds; uniform vec3 uEdge; uniform float uImg, uSplit;
       varying vec3 vWorld;
       void main() {
         vec2 uv = (vWorld.xz - uBounds.xy) / uBounds.zw;
@@ -133,10 +139,25 @@ export function makeGround(world, ground) {
         float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
         float n1 = noiseAt(vWorld.xz * 0.004), n2 = noiseAt(vWorld.xz * 0.045), n3 = noiseAt(vWorld.xz * 0.31);
         vec3 far = uEdge * (0.85 + 0.3 * n1);
-        alb = mix(far, alb, inside);
-        alb *= 0.86 + 0.12 * n2 + 0.12 * n3;
-        // Water: a sky-reflection gradient and slow ripples where the paint is water-coloured.
         float wet = smoothstep(0.06, 0.0, distance(alb, vec3(0.115, 0.26, 0.215)));
+        if (uImg > 1.5) {
+          vec2 cuv = clamp(uv, 0.0, 1.0);
+          alb = cuv.y < uSplit ? texture2D(uImgA, vec2(cuv.x, cuv.y / uSplit)).rgb : texture2D(uImgB, vec2(cuv.x, (cuv.y - uSplit) / (1.0 - uSplit))).rgb;
+        } else if (uImg > 0.5) alb = texture2D(uImgA, clamp(uv, 0.0, 1.0)).rgb;
+        if (uImg > 0.5) {
+          // Aerial photo up close: add sub-pixel grass and grit so it doesn't look like a blurry photo underfoot,
+          // and fade the outside of the map into the photo's average green.
+          float g = smoothstep(0.02, 0.12, alb.g - max(alb.r, alb.b));            // how "grassy" this pixel is
+          float d = distance(vWorld, cameraPosition);
+          float near = 1.0 - smoothstep(25.0, 90.0, d);
+          // Lawns: pull toward an even, healthy green and add blade-scale variation; dirt and paving keep the photo.
+          float blades = noiseAt(vWorld.xz * 3.1) * 0.5 + noiseAt(vWorld.xz * 7.3 + 1.7) * 0.3 + noiseAt(vWorld.xz * 0.9) * 0.2;
+          vec3 lawn = mix(vec3(0.16, 0.24, 0.07), vec3(0.24, 0.33, 0.1), blades) * (0.85 + 0.3 * n2);
+          alb = mix(alb, mix(alb, lawn, 0.55), g);
+          alb *= mix(1.0, 0.8 + 0.35 * blades, near * (0.4 + 0.6 * g));
+          far = vec3(0.11, 0.16, 0.06) * (0.85 + 0.3 * n1);
+        } else alb *= 0.86 + 0.12 * n2 + 0.12 * n3;
+        alb = mix(far, alb, inside);
         vec3 view = normalize(vWorld - cameraPosition);
         vec3 refl = horizonColor(vec3(view.x, 0.0, view.z)) * 0.9;
         float rip = noiseAt(vWorld.xz * 0.05 + vec2(uTime * 0.01, uTime * 0.006));
@@ -424,8 +445,10 @@ function buildHouse(B, b, nearRoad, rings) {
   }
   const H = HOUSE[type];
   const wall = C(H.walls[Math.floor(h2 * H.walls.length)]), trim = C(H.trim), roof = C(H.roofs[Math.floor(hv * 97) % H.roofs.length]);
+  if (b.rc) { const [r0, g0, b0] = b.rc; if (!(g0 > r0 + 2 && g0 > b0 + 4)) roof.setRGB(r0 / 255, g0 / 255, b0 / 255, THREE.SRGBColorSpace).multiplyScalar(0.92); }
   const fw = FACADE[H.kind], win = [fw[0], fw[1], fw[2], fw[3]];
-  const wallH = H.h * (area > 220 && type === 'craft' ? 1.25 : 1);
+  // LiDAR eave height when we have it (one story ~3.2 m, two ~6 m), else the archetype's.
+  const wallH = b.lidar ? THREE.MathUtils.clamp(b.h, 3.0, 9.5) : H.h * (area > 220 && type === 'craft' ? 1.25 : 1);
   addWalls(B, r, 0, wallH, wall, trim, H.kind, win);
   // Roof: gable along the long axis (hip for brick bungalows) when the plan is near-rectangular, else hipped.
   const obb = obbOf(r);
@@ -519,6 +542,14 @@ export function buildBuildings(world, skip = new Set(), extra = new Map(), style
     B.cur = extra.get(b.id) || 0;
     const st = styles.get(b.id);
     const [wall, trim, roof, flat] = st ? [C(st.wall), C(st.trim), C(st.roof), C(st.roof)] : facadeColors(b);
+    // Roof colour from the aerial photo, unless the footprint is mostly hidden under tree canopy (green).
+    if (b.rc && b.h < 14 && !(st && st.roofType)) {   // tall buildings lean in the photo; researched tile/metal roofs win
+      const [r0, g0, b0] = b.rc;
+      if (!(g0 > r0 + 2 && g0 > b0 + 4)) {                 // skip footprints hidden under tree canopy
+        const rc = new THREE.Color().setRGB(r0 / 255, g0 / 255, b0 / 255, THREE.SRGBColorSpace);
+        flat.copy(rc); if (b.cls !== 1) roof.copy(rc); else roof.lerp(rc, 0.6);
+      }
+    }
     // Per-building jitter so neighbours differ a little.
     const j = 0.94 + ((b.id * 2654435761) >>> 0) % 1000 / 1000 * 0.12;
     wall.multiplyScalar(j);
@@ -584,11 +615,29 @@ export function facadeMaterial() {
       varying vec3 vWorld, vN, vCol, vTrim; varying vec4 vWall, vWin; varying float vExtra;
       uniform float uParty;
       vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
+      vec3 glassRefl(vec3 n) {
+        vec3 v = normalize(vWorld - cameraPosition), r = reflect(v, n);
+        vec3 sky = r.y > 0.0 ? mix(horizonColor(r), uSkyTop, smoothstep(0.0, 0.6, r.y)) : vec3(0.12, 0.13, 0.12);
+        float fres = 0.25 + 0.75 * pow(1.0 - abs(dot(v, n)), 3.0);
+        return sky * fres * 0.55 * (1.0 - uNight * 0.85);
+      }
       void main() {
         vec3 n = normalize(vN);
         vec3 alb = vCol;
         vec3 emit = vec3(0.0);
         float kind = vWall.w;
+        // Real brick reads as a deeper, less saturated red with mortar lines in running bond (fading out with
+        // distance so far walls don't shimmer).
+        bool brickish = vCol.r > vCol.g * 1.25 && vCol.r > vCol.b * 1.35 && kind < 4.5 || (kind > 5.5 && vCol.r > vCol.g * 1.25);
+        if (brickish) {
+          alb = mix(vec3(dot(alb, vec3(0.333))), alb, 0.78) * vec3(0.95, 0.92, 0.9);
+          float rowY = vWorld.y / 0.077, row = floor(rowY);
+          float bx = vWall.x / 0.205 + 0.5 * mod(row, 2.0);
+          float aa = clamp(max(fwidth(rowY), fwidth(vWall.x / 0.205)) * 2.5, 0.0, 1.0);
+          float mortar = max(step(fract(rowY), 0.13), step(fract(bx), 0.06)) * (1.0 - aa);
+          alb *= 0.9 + 0.18 * ihash(vec2(floor(bx), row));
+          alb = mix(alb, vec3(0.62, 0.6, 0.55), mortar * 0.55);
+        }
         float y = vWorld.y - vWall.y, top = vWall.z - vWall.y;
         if (kind < 3.5 || kind > 5.5) {
           // Wall: gentle vertical gradient, base course, eave band, procedural windows.
@@ -751,8 +800,8 @@ export function facadeMaterial() {
             if (glass) {
               float h = ihash(vec2(cell * 1.37 + floor(vWall.z * 7.0), fl * 3.1 + 0.5));
               bool big = (kind > 8.5 && kind < 10.5) || (kind > 15.5 && kind < 16.5);
-              alb = mix(vec3(0.07, 0.085, 0.10), vec3(0.17, 0.19, 0.22), gy);
-              if (big) alb = mix(alb, uSkyMid * 0.55 + 0.03, 0.35 * (1.0 - uNight));
+              alb = mix(vec3(0.05, 0.06, 0.07), vec3(0.1, 0.11, 0.13), gy);
+              emit += glassRefl(n);
               emit = vec3(1.0, 0.62, 0.28) * step(big ? 0.25 : 0.42, h) * uNight * (0.6 + 0.5 * h);
               bool partyW = (vExtra > 0.5 && vExtra < 1.5) || (vExtra > 1.5 && vExtra < 2.5 && uParty > 0.5);
               if (partyW) emit = hue(fract(uTime * 0.12 + cell * 0.21 + fl * 0.37)) * uNight * 1.15;
@@ -769,7 +818,8 @@ export function facadeMaterial() {
             if (frame) alb = vTrim * 0.95;
             if (inW) {
               float h = ihash(vec2(cell * 1.37 + floor(vWall.z * 7.0), fl * 3.1 + 0.5));
-              alb = mix(vec3(0.075, 0.085, 0.10), vec3(0.16, 0.18, 0.21), fy / (y0 + vWin.w));
+              alb = mix(vec3(0.05, 0.06, 0.07), vec3(0.1, 0.11, 0.13), fy / (y0 + vWin.w));
+              emit += glassRefl(n);
               float on = step(0.42, h);
               emit = vec3(1.0, 0.62, 0.28) * on * uNight * (0.7 + 0.6 * h);
               // Party houses: every window glows and cycles colour after dark.
@@ -874,7 +924,117 @@ export function cullTrees(group, x, z, range) {
   for (const im of group.children) { const c = im.userData.c; im.visible = Math.hypot(c[0] - x, c[1] - z) < range + 360; }
 }
 
+// ------------------------------------------------------------------ realistic trees (LiDAR positions, heights, crowns)
+let LEAF_TEX = null;
+function leafTexture() {
+  if (LEAF_TEX) return LEAF_TEX;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // A clump of leaves: many small ellipses, lighter on top-left, with gaps so the sky shows through.
+  for (let i = 0; i < 260; i++) {
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 112, x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r * 0.9;
+    const l = 0.55 + 0.45 * rnd() - 0.25 * (y / 256);
+    g.fillStyle = `rgb(${(120 * l) | 0},${(170 * l) | 0},${(90 * l) | 0})`;
+    g.save(); g.translate(x, y); g.rotate(rnd() * 6.28); g.beginPath(); g.ellipse(0, 0, 5 + rnd() * 6, 2.5 + rnd() * 3, 0, 0, 6.283); g.fill(); g.restore();
+  }
+  for (let i = 0; i < 6; i++) { g.strokeStyle = 'rgba(80,60,40,0.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + (rnd() - 0.5) * 200, 128 + (rnd() - 0.5) * 200); g.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (LEAF_TEX = t);
+}
+
+// Crown of crossed leaf cards in an ellipsoid; normals point out from the crown centre (soft, volumetric light).
+function crown(cards, cy, rx, ry, size, colA, colB, rnd) {
+  const pos = [], nrm = [], uv = [], col = [];
+  const ca = new THREE.Color(colA), cb = new THREE.Color(colB);
+  for (let i = 0; i < cards; i++) {
+    let x, y, z; do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; } while (x * x + y * y + z * z > 1);
+    const sh = 0.55 + 0.45 * Math.sqrt(x * x + y * y + z * z);   // bias toward the outer shell
+    const px = x * rx * sh, py = cy + y * ry * sh, pz = z * rx * sh;
+    const n = new THREE.Vector3(px, (py - cy) * (rx / ry), pz).normalize();
+    const shade = 0.55 + 0.45 * (0.5 + 0.5 * n.y) * sh;
+    const c = ca.clone().lerp(cb, rnd()).multiplyScalar(shade);
+    const s = size * (0.75 + 0.5 * rnd()), ang = rnd() * Math.PI;
+    for (const k of [0, 1]) {
+      const a = ang + k * Math.PI / 2, ux = Math.cos(a) * s / 2, uz = Math.sin(a) * s / 2, tilt = (rnd() - 0.5) * 0.6 * s;
+      const v = [[px - ux, py - s / 2 - tilt, pz - uz, 0, 0], [px + ux, py - s / 2 + tilt, pz + uz, 1, 0], [px + ux, py + s / 2 + tilt, pz + uz, 1, 1], [px - ux, py + s / 2 - tilt, pz - uz, 0, 1]];
+      for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(v[j][0], v[j][1], v[j][2]); uv.push(v[j][3], v[j][4]); nrm.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b); }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return geo;
+}
+function trunkGeo(h, r0, r1, hex, limbs, rnd) {
+  const parts = [new THREE.CylinderGeometry(r1, r0, h, 7).translate(0, h / 2, 0)];
+  for (let i = 0; i < limbs; i++) {
+    const L = h * (0.25 + 0.2 * rnd()), g = new THREE.CylinderGeometry(r1 * 0.35, r1 * 0.6, L, 5);
+    g.translate(0, L / 2, 0); g.rotateZ(0.5 + 0.5 * rnd()); g.rotateY(rnd() * 6.28); g.translate(0, h * (0.55 + 0.3 * rnd()), 0);
+    parts.push(g);
+  }
+  const m = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+  const n = m.attributes.position.count, c = new THREE.Color(hex), col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b; }
+  m.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return m;
+}
+
+// Prototypes are 10 m tall with a 4 m crown radius; instances scale to each LiDAR tree.
+export function realTreeProtos() {
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  return {
+    oak: { trunk: trunkGeo(6.5, 0.32, 0.2, '#4a3d33', 3, rnd), leaves: crown(30, 6.6, 4.0, 3.2, 3.0, '#4f7f2e', '#7da244', rnd) },
+    pine: { trunk: trunkGeo(9.2, 0.26, 0.14, '#5a4636', 2, rnd), leaves: crown(20, 8.2, 2.6, 1.9, 2.4, '#2f5530', '#4a6d34', rnd) },
+  };
+}
+
+export function buildRealTrees(world, detail = 1) {
+  const P = realTreeProtos();
+  const leafMat = litMaterial({ vertexColors: true, instTint: true, wind: true, map: leafTexture(), alphaTest: 0.45, side: THREE.DoubleSide });
+  const barkMat = litMaterial({ vertexColors: true });
+  const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTexture(), alphaTest: 0.45 });
+  const CH = 400, buckets = new Map(), t = world.trees;
+  for (let i = 0; i < t.length; i += 5) {
+    const x = t[i] / 10, z = t[i + 1] / 10, sp = t[i + 2], h = t[i + 3] / 10, cr = t[i + 4] / 10;
+    const hh = ((i * 2654435761) >>> 0) / 4294967296;
+    if (hh > detail && h < 14) continue;          // lower presets drop small trees first
+    const key = `${Math.floor(x / CH)},${Math.floor(z / CH)},${sp}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push([x, z, h, cr, hh]);
+  }
+  const group = new THREE.Group(); group.name = 'trees';
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  for (const [key, list] of buckets) {
+    const [cx, cz, sp] = key.split(',').map(Number);
+    const proto = sp ? P.pine : P.oak;
+    const tints = new Float32Array(list.length * 3);
+    const mats = list.map(([x, z, h, cr, hh], i) => {
+      e.set(0, hh * 6.283, 0); q.setFromEuler(e);
+      const sy = h / 10, sxz = THREE.MathUtils.clamp(cr / (sp ? 2.6 : 4.0), 0.5, 2.6);
+      // Per-tree colour: hue, value and a little autumn on some hardwoods (it's football season).
+      const v = 0.85 + 0.3 * ((hh * 9.1) % 1), aut = !sp && ((hh * 17.3) % 1) > 0.82 ? 1 : 0;
+      tints[3 * i] = (aut ? 1.35 : 0.95 + 0.1 * ((hh * 4.7) % 1)) * v; tints[3 * i + 1] = (aut ? 0.95 : 1.0) * v; tints[3 * i + 2] = (aut ? 0.6 : 0.9) * v;
+      return m4.compose(p.set(x, 0, z), q, sc.set(sxz, sy, sxz)).clone();
+    });
+    for (const [geo, mat, leaves] of [[proto.trunk, barkMat, false], [proto.leaves, leafMat, true]]) {
+      const g2 = geo.clone(); if (leaves) g2.setAttribute('iTint', new THREE.InstancedBufferAttribute(tints, 3));
+      const im = new THREE.InstancedMesh(g2, mat, list.length);
+      mats.forEach((m, i) => im.setMatrixAt(i, m));
+      im.castShadow = true; im.receiveShadow = true;
+      if (leaves) im.customDepthMaterial = depthMat;
+      im.computeBoundingSphere();
+      im.userData.c = [(cx + 0.5) * CH, (cz + 0.5) * CH];
+      group.add(im);
+    }
+  }
+  return group;
+}
+
 export function buildTrees(world, detail = 1) {
+  if (world.raw.trees_v === 2) return buildRealTrees(world, detail);
   const { oak, pine } = treeGeometries();
   const mat = litMaterial({ vertexColors: true, instTint: true, wind: true });
   const CH = 500;
@@ -1086,7 +1246,7 @@ export function buildRoads(world, places = null) {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.lights]);
   Object.assign(uniforms, U);
   const mat = new THREE.ShaderMaterial({
-    uniforms, lights: true, side: THREE.DoubleSide, depthWrite: false,
+    uniforms, lights: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
     vertexShader: `${SHADOW_VERT_PARS}
       attribute vec2 aUV; attribute vec4 aInfo;
       varying vec3 vWorld; varying vec2 vUV; varying vec4 vInfo;

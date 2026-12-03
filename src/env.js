@@ -35,18 +35,18 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float noiseAt(vec2 p) { return texture2D(uNoise, p).r; }      // small tiling value-noise texture, no sin hashes
 float ihash(vec2 p) { vec2 q = fract(p * vec2(0.1031, 0.1030)); q += dot(q, q.yx + 33.33); return fract((q.x + q.y) * q.x); }
 
+// Realistic lighting: direct sun (Lambert, soft terminator) + sky dome light (cool, from above) + warm ground
+// bounce (from below) + a little ambient occlusion toward the ground. Shade keeps hue because sky and bounce are
+// coloured, not grey. Names kept (twoTone) so every material picks it up.
 vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
-  float ndl = dot(n, uSunDir);
-  float lit = smoothstep(-0.05, 0.14, ndl) * shadow;
-  float wall = 1.0 - abs(n.y);
-  vec3 sun = albedo * uSunTint;
-  vec3 form = albedo * mix(uShadeMul, vec3(0.82, 0.80, 0.86), 0.55) + albedo * uBounce * wall;
-  vec3 castS = albedo * uShadeMul + albedo * uBounce * wall * 0.5;
-  vec3 shade = ndl < 0.0 ? form : castS;
-  float cap = 0.62 * luma(sun) / max(luma(shade), 1e-4);
-  shade *= mix(1.0, min(1.0, cap), 1.0 - uNight);
-  sun *= mix(1.0, mix(0.84, 1.0, clamp(ndl, 0.0, 1.0)), wall);
-  return mix(shade, sun, lit);
+  float ndl = max(dot(n, uSunDir), 0.0);
+  float sunUp = clamp(uSunDir.y * 6.0, 0.0, 1.0);
+  vec3 sun = uSunTint * 1.55 * ndl * shadow * mix(0.35, 1.0, sunUp);
+  float up = n.y * 0.5 + 0.5;
+  vec3 skyN = mix(vec3(dot(uSkyMid, vec3(0.333))), uSkyMid, 0.45);      // sky light, mostly neutral
+  vec3 sky = mix(uShadeMul * 0.55, skyN * 0.95 + uShadeMul * 0.25, up) * mix(1.0, 0.75, uNight);
+  vec3 bounce = uBounce * 2.2 * (1.0 - up) * (0.6 + 0.4 * sunUp);
+  return albedo * (sun + sky + bounce);
 }
 
 vec3 horizonColor(vec3 dir) {
@@ -71,10 +71,14 @@ vec3 applyFog(vec3 col, vec3 wp) {
 }
 
 // Soft shoulder: identity below 0.8, rolls toward white above.
+// Filmic curve (ACES fitted) with a slight warm grade and a touch of saturation: realistic, but with the warm
+// "Greenville afternoon" look that keeps it from feeling like any other campus.
 vec3 tone(vec3 c) {
-  c = max(c, 0.0);
-  vec3 s = 1.0 - 0.2 * exp(-(c - 0.8) / 0.2);
-  return mix(c, s, step(0.8, c));
+  c = max(c, 0.0) * 1.05;
+  c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+  c *= vec3(1.03, 1.0, 0.95);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return clamp(mix(vec3(l), c, 1.08), 0.0, 1.0);
 }
 `;
 
@@ -112,6 +116,8 @@ export function litMaterial(opts = {}) {
   if (opts.bob) defines.BOB = 1;
   if (opts.walk) defines.WALK = 1;
   if (opts.map) { defines.MAP = 1; uniforms.uMap = { value: opts.map }; }
+  if (opts.alphaTest) defines.ALPHATEST = opts.alphaTest;
+  if (opts.sphereNormals) defines.SPHN = 1;
   const m = new THREE.ShaderMaterial({
     uniforms, defines, lights: true, side: opts.side ?? THREE.FrontSide,
     vertexShader: /* glsl */`
@@ -176,7 +182,11 @@ export function litMaterial(opts = {}) {
       void main() {
         vec3 alb = uColor * vCol;
         #ifdef MAP
-        alb *= texture2D(uMap, vUv).rgb;
+        vec4 tx = texture2D(uMap, vUv);
+        #ifdef ALPHATEST
+        if (tx.a < float(ALPHATEST)) discard;
+        #endif
+        alb *= tx.rgb;
         #endif
         if (uGrad.x > 0.5) alb *= mix(uGradB, uGradT, smoothstep(uGrad.z, uGrad.w, vWorld.y));
         vec3 n = normalize(vN);

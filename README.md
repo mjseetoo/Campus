@@ -50,6 +50,9 @@ Console handles live on `window.ecu`: `ecu.go('wright' | 'cupola' | 'stadium' | 
 sh tools/fetch_osm.sh          # Overpass -> data/osm.json         (main campus + stadium)
 sh tools/fetch_osm_north.sh    # Overpass -> data/osm_north.json   (The Grid up to the Tar River)
 npm run bake                   # -> data/world.json and data/pack/world.json.gz (needs python3 + shapely)
+python3 -I tools/fetch_naip.py           # USDA NAIP aerial imagery (USGS National Map) -> data/raw/naip.png
+python3 -I tools/fetch_lidar.py NC_HurricaneFlorence_6_2020   # USGS 3DEP LiDAR (AWS EPT) -> data/raw/lidar_*.npz
+python3 -I tools/bake_real.py            # imagery tiles (canopy painted out), roof colours, LiDAR heights and trees
 ```
 
 The browser never calls Overpass; everything is baked into a ~0.3 MB gzip pack.
@@ -81,6 +84,8 @@ domain's DNS at GitHub Pages (`A` records to 185.199.108.153, .109.153, .110.153
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The baked
   `data/world.json` and `data/pack/*` are derived databases and are also under the ODbL.
+- USGS 3D Elevation Program LiDAR (public domain): building heights and every tree's position, height and crown.
+- USDA NAIP aerial imagery via the USGS National Map (public domain): the ground and roof colours.
 - [three.js](https://threejs.org) (MIT), vendored in `vendor/`.
 - Unofficial fan project; not affiliated with or endorsed by East Carolina University. No official seals or logos.
   Please drink responsibly; 21+.

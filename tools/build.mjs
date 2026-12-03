@@ -26,7 +26,7 @@ fs.mkdirSync(path.join(dist, 'data/pack'), { recursive: true });
 const man = JSON.parse(fs.readFileSync(path.join(packSrc, 'manifest.json'), 'utf8'));
 for (const f of man.files) {
   const buf = fs.readFileSync(path.join(packSrc, f.name));
-  const name = f.name.replace(/\.json\.gz$/, `-${hash(buf)}.json.gz`);
+  const name = f.name.replace(/\.(json\.gz|jpg)$/, (m) => `-${hash(buf)}${m}`);
   fs.writeFileSync(path.join(dist, 'data/pack', name), buf);
   f.name = name;
 }

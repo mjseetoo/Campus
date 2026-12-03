@@ -7,6 +7,9 @@ const url = process.argv[4] || 'http://127.0.0.1:8123/?play';
 const shots = JSON.parse(process.argv[3] || '[]');
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const cdp = await page.context().newCDPSession(page);
+import('fs').then(() => {});
+const fs = await import('fs');
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
@@ -26,7 +29,7 @@ for (const s of shots) {
     e.step(s.steps || 8);
     return { pos: [e.player.pos.x.toFixed(1), e.player.pos.z.toFixed(1)], bench: s.bench ? e.bench(30) : null };
   }, s);
-  await page.screenshot({ path: `${out}/${s.name}.png` });
+  { const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${out}/${s.name}.png`, Buffer.from(data, 'base64')); }
   console.log(s.name, JSON.stringify(r));
 }
 console.log(errors.length ? 'ERRORS\n' + errors.join('\n') : 'no console errors');

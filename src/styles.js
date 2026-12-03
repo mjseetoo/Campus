@@ -68,7 +68,7 @@ export function styleFor(b) {
 // Map of building id -> style, applied before the buildings are batched.
 export function campusStyles(world) {
   const m = new Map();
-  for (const b of world.buildings) { const s = styleFor(b); if (s) { m.set(b.id, s); if (s.h) b.h = s.h; } }
+  for (const b of world.buildings) { const s = styleFor(b); if (s) { m.set(b.id, s); if (s.h && !b.lidar) b.h = s.h; } }   // LiDAR heights win
   return m;
 }
 

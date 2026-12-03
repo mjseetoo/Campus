@@ -29,30 +29,39 @@ const saveSettings = () => safeSet('ecu.settings', JSON.stringify(settings));
 const qParam = new URLSearchParams(location.search).get('q');
 if (qParam && PRESETS[qParam]) settings.quality = qParam;  // for checks; not saved
 
-async function fetchPack(onBytes) {
+// Downloads the world pack and the aerial imagery (high-res halves, or one low-res image on phones / Low).
+async function fetchPack(onBytes, hiRes) {
   const base = new URL('./data/pack/', document.baseURI);
-  const raw = new URLSearchParams(location.search).has('rawdata');
-  if (raw) return (await fetch(new URL('../world.json', base))).json();
   const man = await (await fetch(new URL('manifest.json', base), { cache: 'no-cache' })).json();
-  const total = man.files.reduce((a, f) => a + f.bytes, 0);
-  const file = man.files[0];
-  let got = 0;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const res = await fetch(new URL(file.name, base));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const reader = res.body.getReader(), chunks = [];
-      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; onBytes(got / total); }
-      const blob = new Blob(chunks);
-      // Some hosts decode gzip already (Content-Encoding); only inflate if the gzip magic is still there.
-      const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-      const stream = head[0] === 0x1f && head[1] === 0x8b ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
-      return JSON.parse(await new Response(stream).text());
-    } catch (e) {
-      if (attempt >= 2) throw new Error(`Could not load the map data (${e.message}). Check your connection and reload.`);
-      got = 0; await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+  const want = man.files.filter((f) => !f.kind || (hiRes ? /ground_hi/.test(f.name) : /ground_lo/.test(f.name)));
+  const total = want.reduce((a, f) => a + f.bytes, 0);
+  const got = new Map();
+  const tick = () => onBytes([...got.values()].reduce((a, b) => a + b, 0) / total);
+  const load = async (file) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await fetch(new URL(file.name, base));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const reader = res.body.getReader(), chunks = []; let n = 0;
+        for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); n += value.length; got.set(file.name, n); tick(); }
+        return new Blob(chunks);
+      } catch (e) {
+        if (attempt >= 2) throw new Error(`Could not load the map data (${e.message}). Check your connection and reload.`);
+        got.set(file.name, 0); await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      }
     }
+  };
+  const blobs = await Promise.all(want.map(load));
+  const out = { world: null, images: {} };
+  for (let i = 0; i < want.length; i++) {
+    const blob = blobs[i], f = want[i];
+    if (f.kind === 'image') { out.images[f.name.replace(/-[0-9a-f]{10}(?=\.jpg$)/, '')] = await createImageBitmap(blob); continue; }
+    // Some hosts decode gzip already (Content-Encoding); only inflate if the gzip magic is still there.
+    const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+    const stream = head[0] === 0x1f && head[1] === 0x8b ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
+    out.world = JSON.parse(await new Response(stream).text());
   }
+  return out;
 }
 
 async function main() {
@@ -71,8 +80,13 @@ async function main() {
   });
 
   progress(0.03, 'Downloading the campus…');
-  const raw = await fetchPack((f) => progress(0.03 + f * 0.67));
-  const world = decodeWorld(raw);
+  const qual0 = settings.quality === 'auto' ? (isPhone ? 'medium' : 'high') : settings.quality;
+  const hiRes = !isPhone && qual0 !== 'low';
+  const pack = await fetchPack((f) => progress(0.03 + f * 0.67), hiRes);
+  const world = decodeWorld(pack.world);
+  const im = pack.images;
+  const imagery = im['ground_hi_0.jpg'] ? { a: new THREE.Texture(im['ground_hi_0.jpg']), b: new THREE.Texture(im['ground_hi_1.jpg']), split: pack.world.ground.split / pack.world.ground.h }
+    : im['ground_lo.jpg'] ? { a: new THREE.Texture(im['ground_lo.jpg']) } : null;
   progress(0.72, 'Painting the ground…'); await frame();
 
   const scene = new THREE.Scene();
@@ -82,7 +96,7 @@ async function main() {
   const qual = settings.quality === 'auto' ? (isPhone ? 'medium' : 'high') : settings.quality;
   // Roads and paths are real geometry now; the painted ground only carries grass, lots and aprons.
   const ground = paintGround(world, qual === 'low' || isPhone ? 'low' : 'high', { noRoads: true });
-  const groundMesh = makeGround(world, ground);
+  const groundMesh = makeGround(world, ground, imagery);
   scene.add(groundMesh);
   const water = buildWater(world); if (water) scene.add(water);
 
