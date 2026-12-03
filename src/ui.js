@@ -1,5 +1,6 @@
 // HUD: place banners, toasts, prompt, buzz meter, shotgun meter, clock, minimap and full map.
 import { PALETTE, ringCentroid } from './world.js';
+import { H, terrainInfo } from './terrain.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -64,6 +65,20 @@ export class MiniMap {
     g.drawImage(groundCanvas, 0, 0, cv.width, cv.height);
     g.fillStyle = 'rgba(40,20,60,0.10)'; g.fillRect(0, 0, cv.width, cv.height);
     const X = (x) => (x - x0) * S, Z = (z) => (z - z0) * S;
+    // Relief: hillshade (light from the north-west, exaggerated x6) and a contour line every 2 m, so College Hill,
+    // the stadium rise and the Tar River valley read on the map.
+    if (terrainInfo()) {
+      const W = cv.width, Hh = cv.height, img = g.getImageData(0, 0, W, Hh), px = img.data, step = 1 / S;
+      for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+        const x = x0 + (i + 0.5) * step, z = z0 + (j + 0.5) * step, h = H(x, z);
+        const dx = (H(x + step, z) - H(x - step, z)) * 3, dz = (H(x, z + step) - H(x, z - step)) * 3;
+        const shade = Math.max(0.55, Math.min(1.35, 1 + (dx + dz) * 0.5 / step * -0.18));
+        const k = (j * W + i) * 4;
+        const contour = Math.abs((h / 2) - Math.round(h / 2)) < 0.05 * Math.max(1, Math.hypot(dx, dz) / step) ? 0.82 : 1;
+        for (let c = 0; c < 3; c++) px[k + c] = Math.min(255, px[k + c] * shade * contour);
+      }
+      g.putImageData(img, 0, 0);
+    }
     for (const b of world.buildings) {
       g.beginPath(); g.moveTo(X(b.ring[0]), Z(b.ring[1]));
       for (let i = 2; i < b.ring.length; i += 2) g.lineTo(X(b.ring[i]), Z(b.ring[i + 1]));
@@ -80,7 +95,15 @@ export class MiniMap {
     this.mctx = ui.el.mini.getContext('2d');
     this.labels = [];
   }
-  addLabel(name, x, z) { this.labels.push({ name, x, z }); }
+  addLabel(name, x, z, hood = false) {
+    this.labels.push({ name, x, z, hood });
+    if (hood) {   // also into the minimap base, so the small map names the neighbourhood you're in
+      const g = this.base.getContext('2d');
+      g.save(); g.font = '800 30px ui-rounded, system-ui, sans-serif'; g.textAlign = 'center'; g.letterSpacing = '4px';
+      g.lineWidth = 6; g.strokeStyle = 'rgba(32,18,58,0.7)'; g.strokeText(name.toUpperCase(), this.X(x), this.Z(z));
+      g.fillStyle = 'rgba(253,200,47,0.95)'; g.fillText(name.toUpperCase(), this.X(x), this.Z(z)); g.restore();
+    }
+  }
   draw(px, pz, yaw, face, hints = []) {
     const c = this.ui.el.mini, g = this.mctx, R = c.width / 2;
     g.save(); g.clearRect(0, 0, c.width, c.height);
@@ -109,7 +132,14 @@ export class MiniMap {
     g.fillStyle = '#20123a'; g.fillRect(0, 0, W, H);
     g.drawImage(this.base, ox, oy, this.base.width * k, this.base.height * k);
     g.font = `${13 * devicePixelRatio}px ui-rounded, system-ui, sans-serif`; g.textAlign = 'center';
-    for (const l of this.labels) {
+    // Neighbourhoods: large spaced capitals, no pin.
+    for (const l of this.labels.filter((q) => q.hood)) {
+      const x = ox + this.X(l.x) * k, y = oy + this.Z(l.z) * k;
+      g.save(); g.font = `800 ${20 * devicePixelRatio}px ui-rounded, system-ui, sans-serif`; g.letterSpacing = `${3 * devicePixelRatio}px`;
+      g.lineWidth = 4 * devicePixelRatio; g.strokeStyle = 'rgba(32,18,58,0.85)'; g.strokeText(l.name.toUpperCase(), x, y);
+      g.fillStyle = PALETTE.gold; g.fillText(l.name.toUpperCase(), x, y); g.restore();
+    }
+    for (const l of this.labels.filter((q) => !q.hood)) {
       const x = ox + this.X(l.x) * k, y = oy + this.Z(l.z) * k;
       g.fillStyle = 'rgba(32,18,58,0.78)'; const w = g.measureText(l.name).width + 12 * devicePixelRatio;
       g.fillRect(x - w / 2, y - 22 * devicePixelRatio, w, 18 * devicePixelRatio);
@@ -125,5 +155,5 @@ export class MiniMap {
 }
 
 export function placeLabels(world) {
-  return world.places.filter((p) => p.imp <= 1 && !/ECU|East Carolina|Run|Branch|Creek|Greenway/.test(p.name)).map((p) => { const [x, z] = ringCentroid(p.ring); return { name: p.name, x, z }; });
+  return world.places.filter((p) => p.imp <= 1 && !/ECU|East Carolina|Run|Branch|Creek|Greenway/.test(p.name)).map((p) => { const [x, z] = ringCentroid(p.ring); return { name: p.name, x, z, hood: /^(The Grid|College Hill|West End)$/.test(p.name) }; });
 }

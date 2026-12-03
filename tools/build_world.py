@@ -418,6 +418,15 @@ print(f"trees {len(trees)}", file=sys.stderr)
 
 # ---------------------------------------------------------------- named places for banners
 named.append(("The Grid", GRID, 0))
+# Neighbourhoods students actually call them: College Hill (OSM's "ECU College Hill District") and the West End
+# (not mapped: the hull of its residence halls and dining hall, with a margin).
+for nm_, g_, imp_ in list(named):
+    if nm_ == "ECU College Hill District":
+        named.append(("College Hill", g_, 0))
+we = [bp for bp, rec in zip(bpolys, buildings) if rec["n"] >= 0 and any(k in names[rec["n"]] for k in
+      ("Clement Residence", "Greene Residence", "White Residence", "Fletcher Residence", "Garrett Residence", "West End Dining"))]
+if we:
+    named.append(("West End", unary_union(we).convex_hull.buffer(45), 0))
 if "mall" in LM:
     named.append(("The Mall", LM["mall"], 1))
 places = []

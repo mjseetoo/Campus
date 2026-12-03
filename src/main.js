@@ -188,7 +188,7 @@ async function main() {
   const chatter = new Chatter(walkers, $('#bubbles'));
   tailgate.spots.push(...downtown.spots, ...late.spots, ...gameDay.spots);
   const minimap = new MiniMap(world, ground.canvas, ui);
-  for (const l of placeLabels(world)) minimap.addLabel(l.name, l.x, l.z);
+  for (const l of placeLabels(world)) minimap.addLabel(l.name, l.x, l.z, l.hood);
   if (cupola) minimap.addLabel('The Cupola', ...cupola.pos);
   if (wright.pos) minimap.addLabel('Wright Auditorium', ...wright.pos);
 
@@ -378,7 +378,7 @@ async function main() {
         placeT = 0.25;
         const p = places.at(player.pos.x, player.pos.z, 1);
         const name = p ? p.name : null;
-        if (name && name !== lastPlace && !/ECU|East Carolina/.test(name)) ui.banner(name, name === 'The Grid' ? 'North of Fifth, down to the Tar River' : 'Greenville, NC');
+        if (name && name !== lastPlace && !/ECU|East Carolina/.test(name)) ui.banner(name, { 'The Grid': 'North of Fifth, down to the Tar River', 'College Hill': 'Up the hill: Jones, Scott, Tyler, Legacy and Todd', 'West End': 'Clement, Greene, White, Fletcher and West End Dining' }[name] || 'Greenville, NC');
         lastPlace = name;
         if (name) ach.visit(name);
         if (cupola && Math.hypot(player.pos.x - cupola.pos[0], player.pos.z - cupola.pos[1]) < 18) ach.visit('The Cupola');
