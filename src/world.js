@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { U, GLSL_COMMON, SHADOW_VERT_PARS, SHADOW_VERT_MAIN, SHADOW_FRAG_PARS, litMaterial } from './env.js';
-import { H, ringGround, terrainInfo } from './terrain.js';
+import { H, ringGround, terrainInfo, meshGrid } from './terrain.js';
 
 const C = (h) => new THREE.Color(h);
 
@@ -109,25 +109,36 @@ export function paintGround(world, quality, opts = {}) {
 
 // Ground mesh: a regular grid over the map following the LiDAR terrain, plus a coarse skirt out to the horizon
 // (heights clamped to the map edge, sunk a little so the detailed grid always wins where they overlap).
-function terrainGeometry(b, cell) {
-  const nx = Math.ceil((b.x1 - b.x0) / cell), nz = Math.ceil((b.z1 - b.z0) / cell);
+function terrainGeometry(b) {
+  const M = meshGrid();
+  const nx = M ? M.nx : 1, nz = M ? M.nz : 1;
   const pos = [], idx = [];
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = b.x0 + (b.x1 - b.x0) * i / nx, z = b.z0 + (b.z1 - b.z0) * j / nz;
-    pos.push(x, H(x, z), z);
+    pos.push(x, M ? M.h[j * (nx + 1) + i] : 0, z);
   }
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const a = j * (nx + 1) + i, c = a + nx + 1;
-    idx.push(a, c, a + 1, a + 1, c, c + 1);
+    idx.push(a, c, a + 1, a + 1, c, c + 1);        // H() in terrain.js uses this exact split
   }
-  const base = pos.length / 3, S = 24, R = 7000, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-  for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) {
-    const x = cx - R + 2 * R * i / S, z = cz - R + 2 * R * j / S;
-    pos.push(x, H(Math.min(Math.max(x, b.x0), b.x1), Math.min(Math.max(z, b.z0), b.z1)) - 0.6, z);
+  // Horizon skirt: a ring stitched to the map's border vertices and stretched 7 km outward. It never overlaps
+  // the map itself (an earlier full-size skirt poked up through low ground like the river valley).
+  const W = nx + 1, border = [];
+  for (let i = 0; i <= nx; i++) border.push(i);                       // north edge, west -> east
+  for (let j = 1; j <= nz; j++) border.push(j * W + nx);              // east edge, north -> south
+  for (let i = nx - 1; i >= 0; i--) border.push(nz * W + i);          // south edge, east -> west
+  for (let j = nz - 1; j >= 1; j--) border.push(j * W);               // west edge, south -> north
+  const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, base = pos.length / 3;
+  for (const vi of border) {
+    const x = pos[3 * vi], y = pos[3 * vi + 1], z = pos[3 * vi + 2];
+    const ox = Math.sign(Math.round(x - cx)) * (Math.abs(x - b.x0) < 1e-3 || Math.abs(x - b.x1) < 1e-3 ? 1 : 0);
+    const oz = Math.sign(Math.round(z - cz)) * (Math.abs(z - b.z0) < 1e-3 || Math.abs(z - b.z1) < 1e-3 ? 1 : 0);
+    pos.push(x + ox * 7000, y - 3, z + oz * 7000);
   }
-  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-    const a = base + j * (S + 1) + i, c = a + S + 1;
-    idx.push(a, c, a + 1, a + 1, c, c + 1);
+  const n = border.length;
+  for (let k = 0; k < n; k++) {
+    const a = border[k], b2 = border[(k + 1) % n], oa = base + k, ob = base + (k + 1) % n;
+    idx.push(a, oa, b2, b2, oa, ob);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -203,7 +214,7 @@ export function makeGround(world, ground, imagery = null) {
         #include <colorspace_fragment>
       }`,
   });
-  const geo = terrainGeometry(world.bounds, ground.cell || 6);
+  const geo = terrainGeometry(world.bounds);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -1197,7 +1208,7 @@ export function buildRoads(world, places = null) {
   const layerOf = (k) => { const b = k % 10; return b === 3 ? 0 : b === 0 ? 1 : b === 6 ? 3 : b === 5 ? 4 : 2; };
   let J0 = -1e6, J1 = 1e6;
   // Every vertex sits on the terrain (plus its small layer offset).
-  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y + H(x, z), z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
+  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y + 0.04 + H(x, z), z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
   // Long segments are split so the strip follows the ground between OSM nodes.
   const densify = (pts, maxLen) => {
     const out = [pts[0], pts[1]];
@@ -1218,7 +1229,7 @@ export function buildRoads(world, places = null) {
   const nearRoad = roadIndex(world);
   world.roads.forEach((r, ri) => {
     if (r.pts.length < 4) return;
-    const p = densify(r.pts, 5), n = p.length / 2;
+    const p = densify(r.pts, 2), n = p.length / 2;
     const mi = Math.floor(n / 2);
     // Campus walks and sidewalks are red brick pavers; elsewhere concrete.
     const k = r.k === 'road' ? 0 : onCampus(p[2 * mi], p[2 * mi + 1]) ? 4 : r.k === 'side' ? 2 : 1;
@@ -1288,7 +1299,7 @@ export function buildRoads(world, places = null) {
     // Split big triangles so the lot follows the terrain.
     const emit = (A, B, Cc, depth) => {
       const ab = A.distanceTo(B), bc = B.distanceTo(Cc), ca = Cc.distanceTo(A), m = Math.max(ab, bc, ca);
-      if (m > 6 && depth < 9) {
+      if (m > 3 && depth < 11) {
         if (m === ab) { const M = A.clone().add(B).multiplyScalar(0.5); emit(A, M, Cc, depth + 1); emit(M, B, Cc, depth + 1); }
         else if (m === bc) { const M = B.clone().add(Cc).multiplyScalar(0.5); emit(A, B, M, depth + 1); emit(A, M, Cc, depth + 1); }
         else { const M = Cc.clone().add(A).multiplyScalar(0.5); emit(A, B, M, depth + 1); emit(M, B, Cc, depth + 1); }

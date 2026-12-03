@@ -9,7 +9,7 @@ import { buildProps, Tailgate, safeGet, safeSet } from './tailgate.js';
 import { Input, Player } from './player.js';
 import { UI, MiniMap, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
-import { setTerrain, H } from './terrain.js';
+import { setTerrain, setMeshGrid, H } from './terrain.js';
 import { Walkers, Chatter } from './walkers.js';
 import { campusStyles, buildSigns, buildSpecials } from './styles.js';
 import { Franlitty, Achievements, Carts, GameDay, selectStorefronts, buildDowntown, pickLateParties, buildLateParties, FlagHunt, BeerPong } from './features.js';
@@ -91,6 +91,8 @@ async function main() {
   const pack = await fetchPack((f) => progress(0.03 + f * 0.67), hiRes);
   setTerrain(pack.world.terrain, pack.height);
   const world = decodeWorld(pack.world);
+  // One ground surface for drawing and for standing on (4 m desktop High, 6 m Medium, 8 m Low / phones).
+  setMeshGrid(world.bounds, isPhone || qual0 === 'low' ? 8 : qual0 === 'medium' ? 6 : 4);
   const im = pack.images;
   const imagery = im['ground_hi_0.jpg'] ? { a: new THREE.Texture(im['ground_hi_0.jpg']), b: new THREE.Texture(im['ground_hi_1.jpg']), split: pack.world.ground.split / pack.world.ground.h }
     : im['ground_lo.jpg'] ? { a: new THREE.Texture(im['ground_lo.jpg']) } : null;
@@ -102,7 +104,7 @@ async function main() {
   scene.add(makeSky());
   const qual = settings.quality === 'auto' ? (isPhone ? 'medium' : 'high') : settings.quality;
   // Roads and paths are real geometry now; the painted ground only carries grass, lots and aprons.
-  const ground = paintGround(world, qual === 'low' || isPhone ? 'low' : 'high', { noRoads: true });
+  const ground = paintGround(world, qual === 'low' || isPhone ? 'low' : 'high', { noRoads: !!imagery });
   ground.cell = isPhone || qual === 'low' ? 8 : 5;   // terrain mesh spacing (m)
   const groundMesh = makeGround(world, ground, imagery);
   scene.add(groundMesh);
