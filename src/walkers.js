@@ -1,6 +1,7 @@
 // Students walking the paths across campus and The Grid. Instanced, with legs and arms swung in the vertex
 // shader; a few of them say something as you pass.
 import * as THREE from 'three';
+import { H } from './terrain.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { litMaterial } from './env.js';
 import { PALETTE } from './world.js';
@@ -163,7 +164,7 @@ export class Walkers {
       w.face = Math.atan2(fx, fz);
       w.ph += (w.pause > 0 ? 0 : w.speed * step / 0.55 * Math.PI) ;
       this.e.set(0, w.face, 0); this.q.setFromEuler(this.e);
-      this.m.compose(this.p.set(w.x, 0, w.z), this.q, this.one);
+      this.m.compose(this.p.set(w.x, H(w.x, w.z), w.z), this.q, this.one);
       w.mesh.setMatrixAt(w.mi, this.m);
       w.mesh.geometry.attributes.iPhase.array[w.mi] = w.pause > 0 ? 0 : w.ph;
     }
@@ -197,7 +198,7 @@ export class Chatter {
       a.life -= dt;
       const gone = a.life <= 0 || !enabled || Math.hypot(a.w.x - player.pos.x, a.w.z - player.pos.z) > 22;
       if (gone) { a.el.classList.remove('on'); setTimeout(() => a.el.remove(), 300); return false; }
-      this.v.set(a.w.x, 2.15, a.w.z).project(camera);
+      this.v.set(a.w.x, 2.15 + H(a.w.x, a.w.z), a.w.z).project(camera);
       const vis = this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       a.el.style.opacity = vis ? '' : '0';
       a.el.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%, -100%)`;

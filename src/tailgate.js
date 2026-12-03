@@ -1,6 +1,7 @@
 // Props (lamps, banners, tents, coolers, porch string lights, pong tables) and the tailgate mechanic:
 // crack a cold one (E), shotgun one (hold Q, release in the gold zone), hydrate at fountains and water coolers.
 import * as THREE from 'three';
+import { H } from './terrain.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { litMaterial } from './env.js';
 import { colored, PALETTE, ringCentroid } from './world.js';
@@ -13,7 +14,8 @@ export function inst(geo, mat, mats, shadow = true) {
   im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere();
   return im;
 }
-export const M4 = (x, y, z, ry = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s));
+// y is height above the terrain at (x, z).
+export const M4 = (x, y, z, ry = 0, s = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y + H(x, z), z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(s, s, s));
 export const clean = (g) => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); return g; };
 export const posOf = (m) => new THREE.Vector3().setFromMatrixPosition(m);
 

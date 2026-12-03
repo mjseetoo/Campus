@@ -1,5 +1,6 @@
 // Input (keyboard, mouse with pointer lock, touch), the third-person controller and camera rig.
 import * as THREE from 'three';
+import { H } from './terrain.js';
 
 export class Input {
   constructor(canvas, touchRoot) {
@@ -79,7 +80,7 @@ export class Player {
     this.camPos = new THREE.Vector3(); this.wobble = 0; this.forceRun = 0;
   }
   // Teleports always land somewhere open, never inside a building, porch or prop.
-  place(x, z, face = 0) { const [fx, fz] = this.col.freeSpot(x, z); this.pos.set(fx, 0, fz); this.face = face; this.camYaw = face; this.vy = 0; }
+  place(x, z, face = 0) { const [fx, fz] = this.col.freeSpot(x, z); this.pos.set(fx, H(fx, fz), fz); this.face = face; this.camYaw = face; this.vy = 0; }
   update(dt, input, camera, buzz = 0) {
     this.t += dt;
     this.camYaw -= input.look.x; this.camPitch = THREE.MathUtils.clamp(this.camPitch + input.look.y, -0.5, 1.25);
@@ -108,7 +109,8 @@ export class Player {
     }
     if (input.consume('jump') && this.onGround) { this.vy = 4.6; this.onGround = false; }
     this.vy -= 13 * dt; this.pos.y += this.vy * dt;
-    if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; this.onGround = true; }
+    const gy = H(this.pos.x, this.pos.z);
+    if (this.pos.y <= gy) { this.pos.y = gy; this.vy = 0; this.onGround = true; }
     this.col.resolve(this.pos, 0.34);
     if (this.col.inside(this.pos.x, this.pos.z)) { const [fx, fz] = this.col.freeSpot(this.pos.x, this.pos.z); this.pos.x = fx; this.pos.z = fz; }
     this.pos.x = THREE.MathUtils.clamp(this.pos.x, this.b.x0 + 5, this.b.x1 - 5);
@@ -128,7 +130,7 @@ export class Player {
     // Pull the boom in when a wall is between the player and the camera.
     const f = this.col.ray(tx, tz, cx, cz, 0.35);
     if (f < 1) { cx = tx + (cx - tx) * f; cz = tz + (cz - tz) * f; cy = ty + (cy - ty) * Math.max(f, 0.35); }
-    cy = Math.max(cy, 0.35);
+    cy = Math.max(cy, H(cx, cz) + 0.35);
     // Slight lateral offset over the shoulder.
     const sx = Math.cos(this.camYaw) * 0.45, sz = -Math.sin(this.camYaw) * 0.45;
     this.camPos.set(cx + sx, cy, cz + sz);

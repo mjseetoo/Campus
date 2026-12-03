@@ -2,6 +2,7 @@
 // Commons: Student Center, Joyner Library and clock tower, Jarvis Hall, Howell Science, College Hill dorms,
 // campus streets). Buildings without a photo get the style of their era; see DESIGN.md for what was seen.
 import * as THREE from 'three';
+import { H } from './terrain.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { litMaterial, U } from './env.js';
 import { colored, PALETTE, ringCentroid, obbOf } from './world.js';
@@ -119,7 +120,7 @@ export function buildSigns(world, styles, collider) {
     const nm = b.name.replace('Christianbury', 'Christenbury').replace('Colliseum', 'Coliseum');
     const i = names.indexOf(nm);
     const x = e.mx + e.nx * 5.5, z = e.mz + e.nz * 5.5, ry = Math.atan2(e.nx, e.nz);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1));
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, H(x, z), z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1));
     base.push(clean(colored(new THREE.BoxGeometry(2.9, 1.05, 0.4).translate(0, 0.52, 0), '#a24a35')).applyMatrix4(m));
     base.push(clean(colored(new THREE.BoxGeometry(3.05, 0.1, 0.5).translate(0, 1.1, 0), '#e9e1cf')).applyMatrix4(m));
     const u0 = (i % at.cols) * at.cw / at.W, u1 = u0 + at.cw / at.W, v1 = 1 - Math.floor(i / at.cols) * at.ch / at.H, v0 = v1 - at.ch / at.H;
@@ -378,6 +379,7 @@ export function buildSpecials(world, styles, collider) {
     const s = styles.get(b.id); if (!s || !s.special) continue;
     const fn = { studentCenter, joyner, dining, westEnd }[s.special];
     const g = fn(world, b, s, collider);
+    g.position.y = b.base ?? H(...ringCentroid(b.ring));   // stand on the building's terrain base
     group.add(g); if (g.userData.update) updates.push(g.userData.update);
   }
   group.userData.update = (t) => updates.forEach((u) => u(t));

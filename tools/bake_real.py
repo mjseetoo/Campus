@@ -168,6 +168,16 @@ if veg is not None:
     can = (np.where(veg > -1e8, veg - dtm, 0) > 2.5).astype(np.uint8) * 255
     canI = Image.fromarray(can).resize((W, H), Image.NEAREST).filter(ImageFilter.MaxFilter(3))
     cm = np.asarray(canI) > 0
+    # Never paint over water (the river keeps its real colour under the water surface).
+    from PIL import ImageDraw as _D
+    wm = Image.new("L", (W, H), 0); _d = _D.Draw(wm)
+    for a_ in world["areas"]:
+        if a_["k"] == "water":
+            rr = [v / 10 for v in a_["r"]]
+            _d.polygon([((rr[i] - x0) / mpp, (rr[i + 1] - z0) / mpp) for i in range(0, len(rr), 2)], fill=255)
+    water_px = np.asarray(wm) > 0
+    cm &= ~water_px
+    canI = Image.fromarray((cm * 255).astype(np.uint8))
     a = np.asarray(img).astype(np.float32)
     grass = (~cm) & (a[..., 1] > a[..., 0] + 4) & (a[..., 1] > a[..., 2] + 4)
     def blur(x, r):
@@ -186,7 +196,7 @@ if veg is not None:
     near = np.asarray(canI.filter(ImageFilter.MaxFilter(25))) > 0
     lum = a.mean(2)
     fpI = Image.fromarray((fp.astype(np.uint8) * 255)).resize((W, H), Image.NEAREST)
-    shadow = near & (lum < 80) & ~(np.asarray(fpI) > 0)
+    shadow = near & (lum < 80) & ~(np.asarray(fpI) > 0) & ~water_px
     canI = Image.fromarray(((cm | shadow) * 255).astype(np.uint8))
     soft = np.asarray(canI.filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)[..., None] / 255
     a = a * (1 - soft) + fill * soft * 1.05
@@ -198,12 +208,57 @@ img.crop((0, half, W, H)).save(P("data", "pack", "ground_hi_1.jpg"), quality=74,
 img.resize((W // 2, H // 2), Image.LANCZOS).save(P("data", "pack", "ground_lo.jpg"), quality=78, optimize=True, progressive=True)
 world["ground"] = {"mpp": mpp, "w": W, "h": H, "split": half, "x0": x0, "z0": z0}
 
+# ------------------------------------------------------------------ water: level surfaces over carved beds
+# LiDAR has no ground points on water; use its water-surface returns (class 9) for the level and dig the bed.
+if dtm is not None:
+    from PIL import ImageDraw
+    wl_pts = (C == 9)
+    for a in world["areas"]:
+        if a["k"] != "water": continue
+        ring = [v / 10 for v in a["r"]]
+        im_ = Image.new("L", (NX, NZ), 0)
+        ImageDraw.Draw(im_).polygon([((ring[i] - x0) / CELL, (ring[i + 1] - z0) / CELL) for i in range(0, len(ring), 2)], fill=255)
+        m_ = np.asarray(im_) > 0
+        if m_.sum() < 4: continue
+        cells = flat[wl_pts]; inside = m_.ravel()[cells]
+        if inside.sum() > 20: level = float(np.median(Y[wl_pts][inside]))
+        else:
+            shore = [dtm[min(NZ - 1, max(0, int((ring[i + 1] - z0) / CELL))), min(NX - 1, max(0, int((ring[i] - x0) / CELL)))] for i in range(0, len(ring), 2)]
+            level = float(np.percentile(shore, 10)) - 0.3
+        dtm[m_] = np.minimum(dtm[m_], level - 1.2)
+        a["wl"] = round(level - ground0, 2)
+        print(f"water level {level - ground0:.2f} m rel. origin ({'lidar' if inside.sum() > 20 else 'shore'})", file=sys.stderr)
+
+# ------------------------------------------------------------------ terrain: 2 m height grid relative to the origin
+if dtm is not None:
+    from PIL import ImageFilter
+    TC = 2.0
+    k = int(TC / CELL)
+    hz, hx = NZ // k, NX // k
+    t = dtm[:hz * k, :hx * k].reshape(hz, k, hx, k).mean(axis=(1, 3)) - ground0
+    # Smooth LiDAR noise (cars, curbs, small berms) but keep the slopes and the river bluff.
+    # (separable 5-tap binomial, twice ~ gaussian sigma 1.4 cells)
+    for _ in range(2):
+        for ax in (0, 1):
+            p_ = np.pad(t, [(2, 2) if i == ax else (0, 0) for i in range(2)], mode="edge")
+            sl = lambda o: np.take(p_, range(o, o + t.shape[ax]), axis=ax)
+            t = (sl(0) + 4 * sl(1) + 6 * sl(2) + 4 * sl(3) + sl(4)) / 16
+    cm_ = np.round(t * 20).astype(np.int16)                     # 5 cm steps
+    # Row-delta predictor makes it compress well.
+    delta = np.diff(cm_.astype(np.int32), axis=1, prepend=0).astype(np.int16)
+    open(P("data", "pack", "height.bin.gz"), "wb").write(gzip.compress(delta.tobytes(), 9, mtime=0))
+    world["terrain"] = {"unit": 0.05, "cell": TC, "nx": int(hx), "nz": int(hz), "x0": x0, "z0": z0, "base": round(ground0, 2),
+                        "min": round(float(t.min()), 2), "max": round(float(t.max()), 2)}
+    print(f"terrain {hx}x{hz} @ {TC} m, {t.min():.1f}..{t.max():.1f} m rel. origin", file=sys.stderr)
+
 # ------------------------------------------------------------------ write
 raw = json.dumps(world, separators=(",", ":")).encode()
 open(P("data", "world.json"), "wb").write(raw)
 gz = gzip.compress(raw, 9, mtime=0)
 open(P("data", "pack", "world.json.gz"), "wb").write(gz)
 files_out = [{"name": "world.json.gz", "bytes": len(gz)}]
+if os.path.exists(P("data", "pack", "height.bin.gz")):
+    files_out.append({"name": "height.bin.gz", "bytes": os.path.getsize(P("data", "pack", "height.bin.gz")), "kind": "height"})
 for n in ("ground_lo.jpg", "ground_hi_0.jpg", "ground_hi_1.jpg"):
     files_out.append({"name": n, "bytes": os.path.getsize(P("data", "pack", n)), "kind": "image"})
 json.dump({"files": files_out}, open(P("data", "pack", "manifest.json"), "w"))

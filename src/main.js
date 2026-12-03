@@ -9,6 +9,7 @@ import { buildProps, Tailgate, safeGet, safeSet } from './tailgate.js';
 import { Input, Player } from './player.js';
 import { UI, MiniMap, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
+import { setTerrain, H } from './terrain.js';
 import { Walkers, Chatter } from './walkers.js';
 import { campusStyles, buildSigns, buildSpecials } from './styles.js';
 import { Franlitty, Achievements, Carts, GameDay, selectStorefronts, buildDowntown, pickLateParties, buildLateParties, FlagHunt, BeerPong } from './features.js';
@@ -33,7 +34,7 @@ if (qParam && PRESETS[qParam]) settings.quality = qParam;  // for checks; not sa
 async function fetchPack(onBytes, hiRes) {
   const base = new URL('./data/pack/', document.baseURI);
   const man = await (await fetch(new URL('manifest.json', base), { cache: 'no-cache' })).json();
-  const want = man.files.filter((f) => !f.kind || (hiRes ? /ground_hi/.test(f.name) : /ground_lo/.test(f.name)));
+  const want = man.files.filter((f) => !f.kind || f.kind === 'height' || (hiRes ? /ground_hi/.test(f.name) : /ground_lo/.test(f.name)));
   const total = want.reduce((a, f) => a + f.bytes, 0);
   const got = new Map();
   const tick = () => onBytes([...got.values()].reduce((a, b) => a + b, 0) / total);
@@ -56,6 +57,11 @@ async function fetchPack(onBytes, hiRes) {
   for (let i = 0; i < want.length; i++) {
     const blob = blobs[i], f = want[i];
     if (f.kind === 'image') { out.images[f.name.replace(/-[0-9a-f]{10}(?=\.jpg$)/, '')] = await createImageBitmap(blob); continue; }
+    if (f.kind === 'height') {
+      const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+      const stream = head[0] === 0x1f && head[1] === 0x8b ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
+      out.height = await new Response(stream).arrayBuffer(); continue;
+    }
     // Some hosts decode gzip already (Content-Encoding); only inflate if the gzip magic is still there.
     const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
     const stream = head[0] === 0x1f && head[1] === 0x8b ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
@@ -83,6 +89,7 @@ async function main() {
   const qual0 = settings.quality === 'auto' ? (isPhone ? 'medium' : 'high') : settings.quality;
   const hiRes = !isPhone && qual0 !== 'low';
   const pack = await fetchPack((f) => progress(0.03 + f * 0.67), hiRes);
+  setTerrain(pack.world.terrain, pack.height);
   const world = decodeWorld(pack.world);
   const im = pack.images;
   const imagery = im['ground_hi_0.jpg'] ? { a: new THREE.Texture(im['ground_hi_0.jpg']), b: new THREE.Texture(im['ground_hi_1.jpg']), split: pack.world.ground.split / pack.world.ground.h }
@@ -96,6 +103,7 @@ async function main() {
   const qual = settings.quality === 'auto' ? (isPhone ? 'medium' : 'high') : settings.quality;
   // Roads and paths are real geometry now; the painted ground only carries grass, lots and aprons.
   const ground = paintGround(world, qual === 'low' || isPhone ? 'low' : 'high', { noRoads: true });
+  ground.cell = isPhone || qual === 'low' ? 8 : 5;   // terrain mesh spacing (m)
   const groundMesh = makeGround(world, ground, imagery);
   scene.add(groundMesh);
   const water = buildWater(world); if (water) scene.add(water);
@@ -117,11 +125,11 @@ async function main() {
   scene.add(buildings);
   for (const b of world.buildings) if (!skip.has(b.id)) { collider.addRing(b.ring); for (const h of b.holes) collider.addRing(h); }
   for (const r of buildings.userData.rings) collider.addRing(r);
-  if (stadium) scene.add(stadium.group);
+  if (stadium) { stadium.group.position.y = H(...stadium.pos); scene.add(stadium.group); }
   scene.add(buildSigns(world, styles, collider));
   const specials = buildSpecials(world, styles, collider); scene.add(specials);
-  const cupola = buildCupola(world, collider); if (cupola) scene.add(cupola.mesh);
-  const wright = buildWright(world, collider); scene.add(wright.group);
+  const cupola = buildCupola(world, collider); if (cupola) { cupola.mesh.position.y = H(...cupola.pos); scene.add(cupola.mesh); }
+  const wright = buildWright(world, collider); wright.group.position.y = H(...(wright.fountain || wright.pos || [0, 0])); scene.add(wright.group);
   progress(0.86, 'Planting oaks and pines…'); await frame();
 
   let trees = buildTrees(world, PRESETS[qual].trees); scene.add(trees);
@@ -226,8 +234,9 @@ async function main() {
     tourT += dt;
     const seg = 9, i = Math.floor(tourT / seg) % tour.length, t = (tourT % seg) / seg, s = tour[i];
     const a = t * 0.9 + i * 1.7;
-    camera.position.set(s.p[0] + Math.cos(a) * s.r, s.h, s.p[1] + Math.sin(a) * s.r);
-    camera.lookAt(s.p[0], s.h * 0.25, s.p[1]);
+    const gh = H(s.p[0], s.p[1]);
+    camera.position.set(s.p[0] + Math.cos(a) * s.r, s.h + gh, s.p[1] + Math.sin(a) * s.r);
+    camera.lookAt(s.p[0], s.h * 0.25 + gh, s.p[1]);
     if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
     sunFollow(s.p[0], s.p[1]);
   };
@@ -235,8 +244,9 @@ async function main() {
   function sunFollow(x, z) {
     const d = U.uSunDir.value, texel = (2 * SH) / sun.shadow.mapSize.x;
     const sx = Math.round(x / texel) * texel, sz = Math.round(z / texel) * texel;
-    sun.target.position.set(sx, 0, sz);
-    sun.position.copy(snapV.set(sx, 0, sz).addScaledVector(d, 300));
+    const sy = H(x, z);
+    sun.target.position.set(sx, sy, sz);
+    sun.position.copy(snapV.set(sx, sy, sz).addScaledVector(d, 300));
     sun.target.updateMatrixWorld();
   }
 
@@ -379,8 +389,8 @@ async function main() {
     } else if (mode === 'custom') {
       // Camera turns to face the player.
       const p = player.pos, f = player.face;
-      camera.position.set(p.x - Math.sin(f) * 3.2, 1.5, p.z - Math.cos(f) * 3.2);
-      camera.lookAt(p.x, 1.1, p.z);
+      camera.position.set(p.x - Math.sin(f) * 3.2, 1.5 + p.y, p.z - Math.cos(f) * 3.2);
+      camera.lookAt(p.x, 1.1 + p.y, p.z);
       character.animate(dt, 0, 0, U.uTime.value, false);
       sunFollow(p.x, p.z);
     } else if (mode === 'free') {

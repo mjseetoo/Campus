@@ -1,6 +1,7 @@
 // Upgrades: golf carts, game day (fans, tailgates, Pee Dee the Pirate, crowd roar), downtown bars,
 // late-night Grid parties, the pirate flag hunt, beer pong and achievements.
 import * as THREE from 'three';
+import { H } from './terrain.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { litMaterial, U, GLSL_COMMON } from './env.js';
 import { colored, PALETTE, ringCentroid, pointInRing } from './world.js';
@@ -105,9 +106,9 @@ export class Carts {
       clean(colored(new THREE.BoxGeometry(1.6, 0.9, 0.05).translate(0, 1.4, 0.81), '#2a2f3a')),
     ]), litMaterial({ vertexColors: true }));
     const ry = Math.atan2(ux, uz);
-    booth.position.set(kx, 0, kz); booth.rotation.y = ry; booth.castShadow = booth.receiveShadow = true;
+    booth.position.set(kx, H(kx, kz), kz); booth.rotation.y = ry; booth.castShadow = booth.receiveShadow = true;
     const sign = textPlane(['GOLF CARTS', 'rent one · E'], 2.4, 0.9);
-    sign.position.set(kx + ux * 0.0, 3.0, kz + uz * 0.0); sign.rotation.y = ry;
+    sign.position.set(kx, 3.0 + H(kx, kz), kz); sign.rotation.y = ry;
     this.group.add(booth, sign);
     collider.addCircle(kx, kz, 1.3);
     const geo = cartGeometry(), mat = litMaterial({ vertexColors: true });
@@ -118,7 +119,7 @@ export class Carts {
       this.carts.push(c); this.group.add(m); this.place(c);
     }
   }
-  place(c) { c.g.position.set(c.x, 0, c.z); c.g.rotation.y = c.h; }
+  place(c) { c.g.position.set(c.x, H(c.x, c.z), c.z); c.g.rotation.y = c.h; }
   nearest(x, z, r = 2.8) { let best = null; for (const c of this.carts) { const d = Math.hypot(c.x - x, c.z - z); if (d < r && (!best || d < best.d)) best = { c, d }; } return best && best.c; }
   // Prompt and enter. Returns true if a cart is in reach.
   interact(px, pz, input, player) {
@@ -165,8 +166,8 @@ export class Carts {
     if (input.consume('jump')) this.audio.horn();
     // Driver on the left of the bench.
     const lx = -0.3, lz = 0.25, s = Math.sin(c.h), co = Math.cos(c.h);
-    player.pos.set(c.x, 0.2, c.z); player.face = c.h; player.t += dt;
-    player.ch.root.position.set(c.x + lx * co + lz * s, 0.12, c.z - lx * s + lz * co);
+    player.pos.set(c.x, 0.2 + H(c.x, c.z), c.z); player.face = c.h; player.t += dt;
+    player.ch.root.position.set(c.x + lx * co + lz * s, 0.12 + H(c.x, c.z), c.z - lx * s + lz * co);
     player.ch.root.rotation.set(0, c.h + Math.PI, 0);
     player.ch.animate(dt, 0, 0, player.t, false);
     if (this.lookT <= 0) player.camYaw += angDiff(c.h, player.camYaw) * Math.min(1, dt * 2.2);
@@ -205,6 +206,7 @@ export class GameDay {
     this.active = false; this.spots = []; this.inField = false; this.cheer = 0;
     if (!stadium) return;
     const { loop, rows, toW, frame } = stadium;
+    const stBase = H(stadium.pos[0], stadium.pos[1]);
     // Fans in the stands.
     const R = rng(4242), mats = [], tints = [];
     const tint = [[0.33, 0.1, 0.55], [0.95, 0.75, 0.1], [0.95, 0.93, 0.88], [0.12, 0.1, 0.14]];
@@ -215,7 +217,7 @@ export class GameDay {
         if (R() < 0.3) continue;
         const o = (i + 0.5) * rows.DEP, [wx, wz] = toW(x + nx * o, z + nz * o);
         const face = Math.atan2(fcx - wx, fcz - wz);
-        mats.push(M4(wx + (R() - 0.5) * 0.8, rows.FRONT + i * rows.RISE, wz, face));
+        mats.push(M4(wx + (R() - 0.5) * 0.8, rows.FRONT + i * rows.RISE + stBase - H(wx, wz), wz, face));
         const r = R(), c = tint[r < 0.5 ? 0 : r < 0.75 ? 1 : r < 0.9 ? 2 : 3];
         tints.push(c[0], c[1], c[2]);
       }
@@ -288,7 +290,7 @@ export class GameDay {
       speed = 1.4;
       const want = Math.atan2(b[0] - a[0], b[1] - a[1]);
       pd.root.rotation.y += angDiff(want, pd.root.rotation.y) * Math.min(1, dt * 4);
-      this.pdPos.set(x, 0, z);
+      this.pdPos.set(x, H(x, z), z);
     }
     pd.root.position.copy(this.pdPos);
     pd.animate(dt, speed, speed * dt, t, false);
@@ -361,7 +363,7 @@ export function buildDowntown(world, shops) {
   shops.forEach(({ e }, i) => {
     const w = Math.min(e.L * 0.6, 5.2), h = w / 2.2, cx = e.mx + e.nx * 0.14, cz = e.mz + e.nz * 0.14, y0 = 4.15;
     const tx = -e.nz, tz = e.nx;  // along the wall, right-handed when facing out
-    const P = (s, y) => [cx + tx * s, y, cz + tz * s];
+    const P = (s, y) => [cx + tx * s, y + H(e.mx, e.mz), cz + tz * s];
     const a = P(-w / 2, y0), b = P(w / 2, y0), c = P(w / 2, y0 + h), d = P(-w / 2, y0 + h);
     const k = i % BARS.length, u0 = (k % 4) / 4, v1 = 1 - Math.floor(k / 4) / 8, u1 = u0 + 0.25, v0 = v1 - 0.125;
     // Facing out: wind so the front faces (nx, nz).
@@ -466,7 +468,7 @@ export class FlagHunt {
       if (!got && Math.hypot(px - x, pz - z) < 2.4) this.collect(i);
       this.e.set(0, t * 0.8 + i, 0); this.q.setFromEuler(this.e);
       s.setScalar(this.found.has(i) ? 0 : 1);
-      this.m.compose(v.set(x, 0, z), this.q, s); this.mesh.setMatrixAt(i, this.m);
+      this.m.compose(v.set(x, H(x, z), z), this.q, s); this.mesh.setMatrixAt(i, this.m);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -618,7 +620,7 @@ export class Franlitty {
     for (const a of [-2.1, 2.1]) collider.addCircle(e.mx + e.tx * a + e.nx * 2.4, e.mz + e.tz * a + e.nz * 2.4, 0.25);
     // Franlitty, standing just outside the doors.
     this.npc = new Character({ skin: 2, hair: 4, shirt: 4, pants: 1 });
-    this.npc.root.position.set(e.mx + e.tx * 1.3 + e.nx * 1.4, 0, e.mz + e.tz * 1.3 + e.nz * 1.4);
+    { const nx_ = e.mx + e.tx * 1.3 + e.nx * 1.4, nz_ = e.mz + e.tz * 1.3 + e.nz * 1.4; this.npc.root.position.set(nx_, H(nx_, nz_), nz_); }
     this.npc.root.rotation.y = ry;
     this.group.add(this.npc.root);
     // Dialog.

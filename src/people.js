@@ -1,5 +1,6 @@
 // The player character (animated limbs) and instanced partygoers.
 import * as THREE from 'three';
+import { H } from './terrain.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { litMaterial } from './env.js';
 import { colored, PALETTE } from './world.js';
@@ -147,7 +148,7 @@ export class Crowd {
       list.forEach((s, i) => {
         const bob = Math.abs(Math.sin(t * 3.2 + s.ph)) * 0.06;
         e.set(0, s.face + Math.sin(t * 0.7 + s.ph) * 0.35, Math.sin(t * 1.6 + s.ph) * 0.03); q.setFromEuler(e);
-        m.compose(p.set(s.x, bob, s.z), q, sc); im.setMatrixAt(i, m);
+        m.compose(p.set(s.x, bob + (s.y ??= H(s.x, s.z)), s.z), q, sc); im.setMatrixAt(i, m);
       });
       im.instanceMatrix.needsUpdate = true;
       if (force) im.computeBoundingSphere();

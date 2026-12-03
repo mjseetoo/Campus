@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import { U, GLSL_COMMON, SHADOW_VERT_PARS, SHADOW_VERT_MAIN, SHADOW_FRAG_PARS, litMaterial } from './env.js';
+import { H, ringGround, terrainInfo } from './terrain.js';
 
 const C = (h) => new THREE.Color(h);
 
@@ -28,7 +29,7 @@ export function decodeWorld(w) {
   return {
     raw: w, bounds: { x0: b[0], z0: b[1], x1: b[2], z1: b[3] },
     buildings: w.b.map((r) => ({ ring: d(r.r), h: (r.lh || r.h) / 10, lidar: !!r.lh, ridge: r.lr ? r.lr / 10 : null, rc: r.rc || null, cls: r.c, v: r.v, roof: r.f, name: r.n >= 0 ? w.names[r.n] : null, obb: r.o ? d(r.o) : null, holes: (r.hl || []).map(d), grid: !!r.g, party: !!r.party, id: r.id })),
-    areas: w.areas.map((a) => ({ k: a.k, ring: d(a.r), holes: (a.h || []).map(d) })),
+    areas: w.areas.map((a) => ({ k: a.k, ring: d(a.r), holes: (a.h || []).map(d), wl: a.wl })),
     rivers: w.rivers.map((r) => ({ w: r.w / 10, pts: d(r.p) })),
     roads: w.roads.map((r) => ({ k: r.k, w: r.w / 10, pts: d(r.p), name: r.n })),
     trees: w.trees,
@@ -106,6 +107,34 @@ export function paintGround(world, quality, opts = {}) {
   return { canvas: cv, scale: s };
 }
 
+// Ground mesh: a regular grid over the map following the LiDAR terrain, plus a coarse skirt out to the horizon
+// (heights clamped to the map edge, sunk a little so the detailed grid always wins where they overlap).
+function terrainGeometry(b, cell) {
+  const nx = Math.ceil((b.x1 - b.x0) / cell), nz = Math.ceil((b.z1 - b.z0) / cell);
+  const pos = [], idx = [];
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const x = b.x0 + (b.x1 - b.x0) * i / nx, z = b.z0 + (b.z1 - b.z0) * j / nz;
+    pos.push(x, H(x, z), z);
+  }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, c = a + nx + 1;
+    idx.push(a, c, a + 1, a + 1, c, c + 1);
+  }
+  const base = pos.length / 3, S = 24, R = 7000, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+  for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++) {
+    const x = cx - R + 2 * R * i / S, z = cz - R + 2 * R * j / S;
+    pos.push(x, H(Math.min(Math.max(x, b.x0), b.x1), Math.min(Math.max(z, b.z0), b.z1)) - 0.6, z);
+  }
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const a = base + j * (S + 1) + i, c = a + S + 1;
+    idx.push(a, c, a + 1, a + 1, c, c + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+  return g;
+}
+
 export function makeGround(world, ground, imagery = null) {
   const { x0, z0, x1, z1 } = world.bounds;
   const tex = new THREE.CanvasTexture(ground.canvas);
@@ -128,9 +157,10 @@ export function makeGround(world, ground, imagery = null) {
   const mat = new THREE.ShaderMaterial({
     uniforms, lights: true,
     vertexShader: `${SHADOW_VERT_PARS}
-      varying vec3 vWorld;
-      void main() { ${SHADOW_VERT_MAIN} vec4 wp = modelMatrix * vec4(transformed, 1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      varying vec3 vWorld; varying vec3 vGN;
+      void main() { ${SHADOW_VERT_MAIN} vec4 wp = modelMatrix * vec4(transformed, 1.0); vWorld = wp.xyz; vGN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `${SHADOW_FRAG_PARS}${GLSL_COMMON}
+      varying vec3 vGN;
       uniform sampler2D uMap, uLight, uImgA, uImgB; uniform vec4 uBounds; uniform vec3 uEdge; uniform float uImg, uSplit;
       varying vec3 vWorld;
       void main() {
@@ -139,7 +169,7 @@ export function makeGround(world, ground, imagery = null) {
         float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
         float n1 = noiseAt(vWorld.xz * 0.004), n2 = noiseAt(vWorld.xz * 0.045), n3 = noiseAt(vWorld.xz * 0.31);
         vec3 far = uEdge * (0.85 + 0.3 * n1);
-        float wet = smoothstep(0.06, 0.0, distance(alb, vec3(0.115, 0.26, 0.215)));
+        float wet = uImg > 0.5 ? 0.0 : smoothstep(0.06, 0.0, distance(alb, vec3(0.115, 0.26, 0.215)));   // painted-map water only
         if (uImg > 1.5) {
           vec2 cuv = clamp(uv, 0.0, 1.0);
           alb = cuv.y < uSplit ? texture2D(uImgA, vec2(cuv.x, cuv.y / uSplit)).rgb : texture2D(uImgB, vec2(cuv.x, (cuv.y - uSplit) / (1.0 - uSplit))).rgb;
@@ -162,7 +192,7 @@ export function makeGround(world, ground, imagery = null) {
         vec3 refl = horizonColor(vec3(view.x, 0.0, view.z)) * 0.9;
         float rip = noiseAt(vWorld.xz * 0.05 + vec2(uTime * 0.01, uTime * 0.006));
         alb = mix(alb, mix(alb, refl, 0.35 + 0.25 * rip), wet);
-        vec3 col = twoTone(alb, vec3(0.0, 1.0, 0.0), getShadowMask());
+        vec3 col = twoTone(alb, normalize(vGN), getShadowMask());
         // Night: warm pools under lamps, porch lights and stadium lights (a painted light map).
         vec3 pool = texture2D(uLight, uv).rgb * inside;
         col += alb * pool * uNight * 3.2;
@@ -171,8 +201,7 @@ export function makeGround(world, ground, imagery = null) {
         #include <colorspace_fragment>
       }`,
   });
-  const geo = new THREE.PlaneGeometry(14000, 14000, 1, 1).rotateX(-Math.PI / 2);
-  geo.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  const geo = terrainGeometry(world.bounds, ground.cell || 6);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -216,6 +245,8 @@ class Batch {
   constructor() { this.pos = []; this.nrm = []; this.col = []; this.trim = []; this.wall = []; this.win = []; this.ex = []; this.cur = 0; }
   v(x, y, z, n, col, trim, wall, win) {
     this.ex.push(this.cur);
+    const yo = this.yo || 0;
+    y += yo; if (yo) wall = [wall[0], wall[1] + yo, wall[2] + yo, wall[3]];
     this.pos.push(x, y, z); this.nrm.push(n[0], n[1], n[2]);
     this.col.push(col.r, col.g, col.b); this.trim.push(trim.r, trim.g, trim.b);
     this.wall.push(wall[0], wall[1], wall[2], wall[3]); this.win.push(win[0], win[1], win[2], win[3]);
@@ -540,6 +571,10 @@ export function buildBuildings(world, skip = new Set(), extra = new Map(), style
     if (!chunks.has(key)) chunks.set(key, new Batch());
     const B = chunks.get(key);
     B.cur = extra.get(b.id) || 0;
+    // Stand the building on the terrain: base at the median ground under it, with a plinth down to the lowest point.
+    const gr = ringGround(b.ring);
+    B.yo = gr.med; b.base = gr.med;
+    if (gr.med - gr.min > 0.05) { B.cur = 0; addWalls(B, b.ring, gr.min - gr.med - 0.4, 0, C('#8f877c'), C('#8f877c'), 5, NOWIN); B.cur = extra.get(b.id) || 0; }
     const st = styles.get(b.id);
     const [wall, trim, roof, flat] = st ? [C(st.wall), C(st.trim), C(st.roof), C(st.roof)] : facadeColors(b);
     // Roof colour from the aerial photo, unless the footprint is mostly hidden under tree canopy (green).
@@ -848,7 +883,10 @@ export function buildWater(world) {
     const shape = new THREE.Shape(); const r = a.ring;
     shape.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) shape.lineTo(r[i], r[i + 1]);
     for (const h of a.holes) { const p = new THREE.Path(); p.moveTo(h[0], h[1]); for (let i = 2; i < h.length; i += 2) p.lineTo(h[i], h[i + 1]); shape.holes.push(p); }
-    const g = new THREE.ShapeGeometry(shape); g.rotateX(Math.PI / 2); g.translate(0, 0.05, 0);
+    const g = new THREE.ShapeGeometry(shape); g.rotateX(Math.PI / 2);
+    // Water is level, at the LiDAR water-surface height baked for this area (else just above the lowest shore).
+    let lo = Infinity; for (let i = 0; i < r.length; i += 2) lo = Math.min(lo, H(r[i], r[i + 1]));
+    g.translate(0, a.wl ?? ((isFinite(lo) ? lo : 0) + 0.15), 0);
     geos.push(g.toNonIndexed ? g.toNonIndexed() : g);
   }
   if (!geos.length) return null;
@@ -865,8 +903,12 @@ export function buildWater(world) {
         vec3 view = normalize(vWorld - cameraPosition);
         float fres = pow(1.0 - abs(view.y), 3.0);
         float rip = noiseAt(vWorld.xz * 0.04 + vec2(uTime * 0.012, uTime * 0.007)) * 0.6 + noiseAt(vWorld.xz * 0.13 - uTime * 0.01) * 0.4;
-        vec3 sky = mix(uSkyMid, horizonColor(view), 0.6);
-        vec3 alb = mix(uWater * (0.85 + 0.3 * rip), sky, 0.25 + 0.5 * fres);
+        // The Tar River is dark and tea-coloured; it mirrors the sky mostly at grazing angles.
+        vec3 r = reflect(view, vec3(0.0, 1.0, 0.0));
+        vec3 sky = mix(horizonColor(r), uSkyMid, smoothstep(0.0, 0.25, r.y));
+        vec3 body = vec3(0.045, 0.05, 0.035) * (0.85 + 0.3 * rip);
+        // (We can't mirror the wooded banks, which is mostly what the real river reflects: keep the sky subtle.)
+        vec3 alb = mix(body, mix(sky * 0.45, vec3(0.06, 0.08, 0.05), 0.5), 0.1 + 0.3 * fres);
         vec3 col = twoTone(alb, vec3(0.0, 1.0, 0.0), getShadowMask());
         float glint = pow(max(dot(reflect(view, vec3(0.0, 1.0, 0.0)), uSunDir), 0.0), 120.0) * step(0.62, rip);
         col += uSunColor * glint * 2.0 * (1.0 - uNight);
@@ -1017,7 +1059,7 @@ export function buildRealTrees(world, detail = 1) {
       // Per-tree colour: hue, value and a little autumn on some hardwoods (it's football season).
       const v = 0.85 + 0.3 * ((hh * 9.1) % 1), aut = !sp && ((hh * 17.3) % 1) > 0.82 ? 1 : 0;
       tints[3 * i] = (aut ? 1.35 : 0.95 + 0.1 * ((hh * 4.7) % 1)) * v; tints[3 * i + 1] = (aut ? 0.95 : 1.0) * v; tints[3 * i + 2] = (aut ? 0.6 : 0.9) * v;
-      return m4.compose(p.set(x, 0, z), q, sc.set(sxz, sy, sxz)).clone();
+      return m4.compose(p.set(x, H(x, z) - 0.2, z), q, sc.set(sxz, sy, sxz)).clone();
     });
     for (const [geo, mat, leaves] of [[proto.trunk, barkMat, false], [proto.leaves, leafMat, true]]) {
       const g2 = geo.clone(); if (leaves) g2.setAttribute('iTint', new THREE.InstancedBufferAttribute(tints, 3));
@@ -1059,7 +1101,7 @@ export function buildTrees(world, detail = 1) {
       e.set(0, h * 6.283, 0); q.setFromEuler(e);
       const ss = sp ? s * (0.95 + h * 0.3) : s;
       sc.set(ss * (0.9 + 0.2 * ((h * 7.3) % 1)), ss, ss * (0.9 + 0.2 * ((h * 3.1) % 1)));
-      m4.compose(p.set(x, 0, z), q, sc); im.setMatrixAt(i, m4);
+      m4.compose(p.set(x, H(x, z) - 0.2, z), q, sc); im.setMatrixAt(i, m4);
       // Per-tree hue, value and saturation jitter.
       tint.setRGB(1, 1, 1).getHSL(hsl);
       tint.setHSL(0.08 + ((h * 13.7) % 1 - 0.5) * 0.06, 0.25 * ((h * 5.3) % 1), 0.5);
@@ -1152,7 +1194,17 @@ export function buildRoads(world, places = null) {
   const layers = [0, 1, 2, 3, 4].map(() => ({ pos: [], uv: [], info: [] }));
   const layerOf = (k) => { const b = k % 10; return b === 3 ? 0 : b === 0 ? 1 : b === 6 ? 3 : b === 5 ? 4 : 2; };
   let J0 = -1e6, J1 = 1e6;
-  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y, z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
+  // Every vertex sits on the terrain (plus its small layer offset).
+  const push = (x, y, z, u, v, k, w) => { const L = layers[layerOf(k)]; L.pos.push(x, y + H(x, z), z); L.uv.push(u, v); L.info.push(k, w, J0, J1); };
+  // Long segments are split so the strip follows the ground between OSM nodes.
+  const densify = (pts, maxLen) => {
+    const out = [pts[0], pts[1]];
+    for (let i = 2; i < pts.length; i += 2) {
+      const ax = pts[i - 2], az = pts[i - 1], bx = pts[i], bz = pts[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / maxLen);
+      for (let k = 1; k <= n; k++) out.push(ax + (bx - ax) * k / n, az + (bz - az) * k / n);
+    }
+    return out;
+  };
   // Junctions: road vertices shared by two or more roads (OSM roads share nodes where they meet).
   const jkey = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
   const jcount = new Map();
@@ -1163,8 +1215,8 @@ export function buildRoads(world, places = null) {
   }
   const nearRoad = roadIndex(world);
   world.roads.forEach((r, ri) => {
-    const p = r.pts, n = p.length / 2;
-    if (n < 2) return;
+    if (r.pts.length < 4) return;
+    const p = densify(r.pts, 5), n = p.length / 2;
     const mi = Math.floor(n / 2);
     // Campus walks and sidewalks are red brick pavers; elsewhere concrete.
     const k = r.k === 'road' ? 0 : onCampus(p[2 * mi], p[2 * mi + 1]) ? 4 : r.k === 'side' ? 2 : 1;
@@ -1231,10 +1283,21 @@ export function buildRoads(world, places = null) {
     const holes = a.holes.map((h) => { const q = []; for (let i = 0; i < h.length; i += 2) q.push(new THREE.Vector2(h[i], h[i + 1])); return q; });
     let tris; try { tris = THREE.ShapeUtils.triangulateShape(pts, holes); } catch { continue; }
     const all = pts.concat(...holes);
+    // Split big triangles so the lot follows the terrain.
+    const emit = (A, B, Cc, depth) => {
+      const ab = A.distanceTo(B), bc = B.distanceTo(Cc), ca = Cc.distanceTo(A), m = Math.max(ab, bc, ca);
+      if (m > 6 && depth < 9) {
+        if (m === ab) { const M = A.clone().add(B).multiplyScalar(0.5); emit(A, M, Cc, depth + 1); emit(M, B, Cc, depth + 1); }
+        else if (m === bc) { const M = B.clone().add(Cc).multiplyScalar(0.5); emit(A, B, M, depth + 1); emit(A, M, Cc, depth + 1); }
+        else { const M = Cc.clone().add(A).multiplyScalar(0.5); emit(A, B, M, depth + 1); emit(M, B, Cc, depth + 1); }
+        return;
+      }
+      for (const P of [A, B, Cc]) plaza ? push(P.x, 0.05, P.y, P.x, P.y, 5, 2) : push(P.x, 0.025, P.y, 0, 0, 3, 0);
+    };
     for (const t of tris) {
       const [A, B, Cc] = t.map((i) => all[i]);
       const cr = (B.x - A.x) * (Cc.y - A.y) - (B.y - A.y) * (Cc.x - A.x);
-      for (const P of cr < 0 ? [A, B, Cc] : [A, Cc, B]) plaza ? push(P.x, 0.05, P.y, P.x, P.y, 5, 2) : push(P.x, 0.025, P.y, 0, 0, 3, 0);
+      cr < 0 ? emit(A, B, Cc, 0) : emit(A, Cc, B, 0);
     }
   }
   const pos = layers.flatMap((l) => l.pos), uv = layers.flatMap((l) => l.uv), info = layers.flatMap((l) => l.info);
