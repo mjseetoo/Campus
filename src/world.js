@@ -321,6 +321,7 @@ const FACADE = {
   13: [3.2, 2.8, 0.9, 1.5],  // Craftsman bungalow: lap siding, 3-over-1 windows
   14: [3.1, 2.9, 0.85, 1.55], // Colonial Revival: clapboard, 6-over-6 with shutters
   15: [3.0, 2.6, 0.8, 1.4],  // Tudor Revival / brick bungalow: brick, casements
+  17: [4.6, 6.0, 3.4, 2.7],  // Joyner East: wide cream floor bands, big framed windows (user photo)
   16: [4.4, 1.5, 1.4, 3.0],  // white panels with full-height glass (Murphy Center)
   18: [3.6, 3.0, 1.6, 2.2],  // Brewster: exterior walkway on every floor
   19: [3.8, 9.0, 0.7, 2.6],  // 1970s arts: brick with sparse slit windows
@@ -328,7 +329,7 @@ const FACADE = {
   21: [3.1, 4.2, 1.0, 1.3],  // Fletcher: window columns with cream spandrel panels
   22: [4.0, 4.6, 2.2, 2.6],  // West End Dining: striped brick piers, big windows
   6: [4.0, 3.4, 1.0, 1.9],   // historic: 6-over-6 sash windows with stone sills and lintels
-  7: [3.6, 6.0, 0.9, 2.6],   // striped brick (Joyner): narrow slots
+  7: [4.5, 6.0, 0.9, 2.6],   // striped brick (Joyner): narrow slots, ~4.5 m floors (13.6 m LiDAR = three stories)
   8: [3.6, 1.6, 1.0, 1.4],   // mid-century: ribbon windows between concrete floor bands
   9: [4.2, 1.5, 1.2, 3.4],   // glass curtain wall with brick piers
   10: [4.5, 6.0, 1.0, 2.2],  // tan panels over a glass ground floor (Student Center)
@@ -898,6 +899,20 @@ export function facadeMaterial() {
               else if (fy2 > 0.35 && fy2 < 1.25) alb = mix(vTrim * 0.9, vec3(0.2), step(0.5, fract(vWall.x / 0.18)) * 0.25);  // rail
               else if (abs(fx) < ww * 0.5 && fy2 > 1.25 && fy2 < 1.25 + wh && inBody) { glass = true; gy = (fy2 - 1.25) / wh; }
               else alb *= 0.8;                                                      // in the shade of the walkway above
+            } else if (kind > 16.5) {     // Joyner East: wide cream band at each floor, big framed windows with mullions
+              float fy2 = fract(y / fh) * fh;
+              if (y < 1.0) alb = vTrim * 0.95;
+              else if (fy2 < 0.7) alb = vTrim;
+              float c2 = (fract(vWall.x / sp) - 0.5) * sp;
+              bool inWin = abs(c2) < ww * 0.5 && fy2 > 1.05 && fy2 < 1.05 + wh && y > 1.0 && y < top - 0.6;
+              bool frame = abs(c2) < ww * 0.5 + 0.14 && fy2 > 0.92 && fy2 < 1.18 + wh && y > 1.0 && y < top - 0.6;
+              if (frame) alb = vTrim;
+              if (inWin) {
+                float mx = fract((c2 + ww * 0.5) / (ww / 3.0));
+                if (mx < 0.03 || mx > 0.97 || abs(fy2 - 1.05 - wh * 0.72) < 0.04) alb = vTrim;
+                else { glass = true; gy = (fy2 - 1.05) / wh; }
+              }
+              if (top - y < 0.6) alb = vTrim;
             } else if (kind > 15.5) {     // white panels, full-height glass bands
               if (fract(vWall.x / 3.0) < 0.012 || fract(y / 1.1) < 0.02) alb *= 0.93;
               float bnd = fract(vWall.x / 24.0);

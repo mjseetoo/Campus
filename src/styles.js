@@ -9,7 +9,7 @@ import { colored, PALETTE, ringCentroid, obbOf } from './world.js';
 import { nearestRoad, clean } from './tailgate.js';
 
 // Facade kinds understood by the facade shader.
-export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12, white: 16, yellow: 8, gallery: 18, blank: 19, highrise: 20, slab: 21, piers: 22, midtan: 8 };
+export const KIND = { historic: 6, striped: 7, mid: 8, curtain: 9, panel: 10, hill: 11, tower: 12, white: 16, yellow: 8, gallery: 18, blank: 19, highrise: 20, slab: 21, joyneast: 17, piers: 22, midtan: 8 };
 
 const C = {
   historic: { wall: '#b04e36', trim: '#efe3c8', roof: '#b35a3c', roofType: 'tile' },
@@ -28,7 +28,8 @@ const C = {
   highrise: { wall: '#9a4433', trim: '#e6dcc5', roof: '#8c8680' },
   slab: { wall: '#b98a5f', trim: '#ece8de', roof: '#9a958d' },
   piers: { wall: '#a24a35', trim: '#e3d6bb', roof: '#a9533a', roofType: 'tile' },
-  midtan: { wall: '#bf9c76', trim: '#e6e0d3', roof: '#8c837c' },          // Rivers (1960s rendering): light brick, stone bands
+  midtan: { wall: '#bf9c76', trim: '#e6e0d3', roof: '#8c837c' },
+  joyneast: { wall: '#9a4332', trim: '#eadfc6', roof: '#8c8680' },   // Joyner East (user photo): wide cream floor bands, big framed windows          // Rivers (1960s rendering): light brick, stone bands
 };
 
 // [name pattern, style, overrides]
@@ -36,7 +37,7 @@ const TABLE = [
   [/^Campus Towers$/, 'tower', { h: 24, anyCls: true }],
   [/^Student Center$/, 'panel', { h: 15, special: 'studentCenter' }],
   [/Joyner Library/, 'striped', { h: 21, special: 'joyner' }],
-  [/Joyner East/, 'striped', { h: 9.5 }],             // two-story (ECU building history)
+  [/Joyner East/, 'joyneast', { h: 9.5, special: 'joynerEast' }],   // two-story (ECU building history), round corner tower (user photo)
   [/Murphy Center|Ward Sports Medicine/, 'white', {}],
   [/^Speight/, 'yellow', { h: 12 }],                    // three stories
   [/^Brewster/, 'gallery', { h: 15 }],                  // four stories
@@ -364,12 +365,45 @@ function westEnd(world, b, s, collider) {
   return g;
 }
 
+// Joyner East's rounded corner tower at the lawn end of the colonnade walk (user photo): red brick drum with a
+// cream base, cream bands at each floor and a cream cornice, curved glass on the lawn side, taller than the wings.
+function joynerEast(world, b, s, collider) {
+  const g = new THREE.Group();
+  const r = b.ring, near = [];
+  for (let i = 0; i < r.length; i += 2) if (Math.hypot(r[i] + 99, r[i + 1] - 34) < 6) near.push([r[i], r[i + 1]]);
+  if (!near.length) return g;
+  const tx = near.reduce((a, p) => a + p[0], 0) / near.length, tz = near.reduce((a, p) => a + p[1], 0) / near.length;
+  const [bx, bz] = ringCentroid(r);
+  const out = Math.atan2(tx - bx, tz - bz);                  // direction away from the building, toward the lawn
+  const R = 4.2, TH = 12.4, WALL = '#5f2a20', CREAM = '#eadfc6', GLASS = '#56697a';
+  const P = [];
+  const drum = (r0, y0, y1, hex, a0 = 0, al = Math.PI * 2) => P.push(colored(new THREE.CylinderGeometry(r0, r0, y1 - y0, 40, 1, al < 6, a0, al).translate(0, (y0 + y1) / 2, 0), hex));
+  drum(R + 0.08, 0, 1.0, CREAM);
+  drum(R, 1.0, TH - 0.8, WALL);
+  for (const y of [4.6, 8.9]) drum(R + 0.1, y, y + 0.6, CREAM);
+  drum(R + 0.35, TH - 0.8, TH, CREAM);                         // cornice
+  P.push(colored(new THREE.CylinderGeometry(R, R, 0.1, 40).translate(0, TH - 0.1, 0), '#8c8680'));
+  // Curved glass on the lawn side, both floors: a cream frame with glass panes between mullions.
+  const span = Math.PI * 0.95, a0 = out - span / 2;   // CylinderGeometry measures theta from +z toward +x, like atan2(x, z)
+  for (const [y0, y1] of [[1.3, 4.4], [5.4, 8.7]]) {
+    drum(R + 0.04, y0 - 0.15, y1 + 0.15, CREAM, a0, span);
+    const n = 9, gap = 0.025;
+    for (let i = 0; i < n; i++) drum(R + 0.08, y0, y1, GLASS, a0 + (i / n) * span + gap, span / n - 2 * gap);
+  }
+  // Upper drum above the top band: glass clerestory slot facing out.
+  drum(R + 0.06, 9.8, TH - 1.0, GLASS, out - 0.5, 1.0);
+  const m = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
+  m.position.set(tx, 0, tz); m.castShadow = m.receiveShadow = true; g.add(m);
+  collider.addCircle(tx, tz, R + 0.2);
+  return g;
+}
+
 export function buildSpecials(world, styles, collider) {
   const group = new THREE.Group(); group.name = 'specials';
   const updates = [];
   for (const b of world.buildings) {
     const s = styles.get(b.id); if (!s || !s.special) continue;
-    const fn = { studentCenter, joyner, dining, westEnd }[s.special];
+    const fn = { studentCenter, joyner, joynerEast, dining, westEnd }[s.special];
     const g = fn(world, b, s, collider);
     g.position.y = b.base ?? H(...ringCentroid(b.ring));   // stand on the building's terrain base
     group.add(g); if (g.userData.update) updates.push(g.userData.update);
