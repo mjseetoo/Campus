@@ -259,44 +259,50 @@ function joyner(world, b, s, collider) {
 }
 
 
-// The colonnade: two rows of fluted cast-stone columns carrying a flat stone entablature carved "JOYNER LIBRARY",
-// along the brick walk from Sonic Plaza between Joyner Library and Joyner East up to the Mall. From the Commons
-// photo "ECU Joyner Library (3695029056)": fluted, slightly tapered columns, a plain cap, and a deep stone beam
-// with incised Roman capitals and recessed down-lights. Run and spacing from OSM and the user's description.
+// The colonnade: a freestanding cast-stone gateway at the lawn end of the brick walk between Joyner Library and
+// Joyner East. From the user's photo: two rows of four tall fluted columns (three bays), as tall as the
+// two-story Joyner East roofline, each on a square plinth with a plain square capital, carrying a plain beam
+// frame that is open to the sky (no roof, no lettering on the walk faces).
 function colonnade(collider) {
   const A = new THREE.Vector2(-128.5, 74.5), Bp = new THREE.Vector2(-107.5, 33.5);
   const d = Bp.clone().sub(A), L = d.length(); d.normalize();
-  const n = new THREE.Vector2(-d.y, d.x), half = 5.0, colH = 6.2, R = 0.42;
-  const STONE = '#cfc6b4', STONE_D = '#bdb3a0', SOFFIT = '#d8b9a6';
+  const n = new THREE.Vector2(-d.y, d.x);
+  const bays = 3, bay = 5.2, half = 3.5, colH = 8.4, R = 0.42, base = 0.55;
+  const Lc = bays * bay, s0 = L - Lc - 1.0;            // the gateway stands at the north (lawn) end of the walk
+  const STONE = '#e6dcc4', STONE_D = '#d3c6aa';
   const P = [];
   const rot = Math.atan2(d.x, d.y);
   const place = (geo, s, o, y, hex = STONE) => { geo.rotateY(rot); geo.translate(A.x + d.x * s + n.x * o, y, A.y + d.y * s + n.y * o); P.push(colored(geo, hex)); };
-  const N = Math.max(4, Math.round(L / 4.6)), step = L / N;
-  // Fluted column: 16 flutes as a scalloped lathe, tapering toward the top.
-  const flute = [];
-  for (let i = 0; i <= 32; i++) { const a = i / 32 * Math.PI * 2; flute.push(a); }
+  // Fluted shaft: 16 shallow flutes, a slight taper.
   const fluted = () => {
-    const g = new THREE.CylinderGeometry(R * 0.9, R, colH, 32, 1);
+    const g = new THREE.CylinderGeometry(R * 0.88, R, colH, 48, 1);
     const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), r = Math.hypot(x, z); if (r > 0.01) { const k = 1 - 0.06 * Math.pow(Math.abs(Math.sin(a * 8)), 0.6); p.setX(i, x * k); p.setZ(i, z * k); } }
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), a = Math.atan2(z, x), r = Math.hypot(x, z); if (r > 0.01) { const k = 1 - 0.07 * Math.pow(Math.abs(Math.sin(a * 8)), 0.5); p.setX(i, x * k); p.setZ(i, z * k); } }
     g.computeVertexNormals(); return g;
   };
+  const top = base + 0.25 + colH;                           // underside of the capital
   for (const side of [-1, 1]) {
-    for (let i = 0; i <= N; i++) {
-      const s = i * step, o = side * half;
-      place(fluted().translate(0, colH / 2 + 0.3, 0), s, o, 0);
-      place(new THREE.CylinderGeometry(R * 1.35, R * 1.45, 0.3, 24).translate(0, 0.15, 0), s, o, 0, STONE_D);   // base
-      place(new THREE.CylinderGeometry(R * 1.05, R * 0.9, 0.35, 24).translate(0, colH + 0.45, 0), s, o, 0, STONE_D); // cap
-      collider.addCircle(A.x + d.x * s + n.x * o, A.y + d.y * s + n.y * o, 0.55);
+    for (let i = 0; i <= bays; i++) {
+      const s = s0 + i * bay, o = side * half;
+      place(new THREE.BoxGeometry(1.35, base, 1.35).translate(0, base / 2, 0), s, o, 0, STONE_D);              // plinth
+      place(new THREE.CylinderGeometry(R * 1.25, R * 1.4, 0.25, 32).translate(0, base + 0.125, 0), s, o, 0);   // torus base
+      place(fluted().translate(0, base + 0.25 + colH / 2, 0), s, o, 0);
+      place(new THREE.CylinderGeometry(R * 1.2, R * 0.9, 0.3, 32).translate(0, top + 0.15, 0), s, o, 0, STONE_D); // echinus
+      place(new THREE.BoxGeometry(1.15, 0.28, 1.15).translate(0, top + 0.44, 0), s, o, 0);                    // abacus
+      collider.addCircle(A.x + d.x * s + n.x * o, A.y + d.y * s + n.y * o, 0.7);
     }
-    // Entablature: architrave, frieze (lettering), cornice; soffit with down-lights underneath.
-    place(new THREE.BoxGeometry(1.2, 0.55, L + 1.4), L / 2, side * half, colH + 0.9);
-    place(new THREE.BoxGeometry(1.0, 1.1, L + 1.2), L / 2, side * half, colH + 1.7, STONE);
-    place(new THREE.BoxGeometry(1.5, 0.35, L + 1.8), L / 2, side * half, colH + 2.4, STONE_D);
-    place(new THREE.BoxGeometry(1.15, 0.05, L + 1.3), L / 2, side * half, colH + 0.6, SOFFIT);
   }
-  // Cross beams at each end tie the two rows together.
-  for (const s of [0, L]) place(new THREE.BoxGeometry(2 * half + 1.2, 1.1, 1.0), s, 0, colH + 1.7);
+  // Open beam frame: two long beams over the rows and a cross beam over each end pair, each with a thin cornice.
+  const by = top + 0.58, bh = 1.25, bw = 1.0;
+  for (const side of [-1, 1]) {
+    place(new THREE.BoxGeometry(bw, bh, Lc + bw).translate(0, bh / 2, 0), s0 + Lc / 2, side * half, by);
+    place(new THREE.BoxGeometry(bw + 0.3, 0.22, Lc + bw + 0.3).translate(0, 0.11, 0), s0 + Lc / 2, side * half, by + bh, STONE_D);
+    place(new THREE.BoxGeometry(bw + 0.08, 0.12, Lc + bw + 0.08).translate(0, 0.06, 0), s0 + Lc / 2, side * half, by + 0.32, STONE_D); // fillet line
+  }
+  for (const s of [s0, s0 + Lc]) {
+    place(new THREE.BoxGeometry(2 * half, bh, bw).translate(0, bh / 2, 0), s, 0, by);
+    place(new THREE.BoxGeometry(2 * half, 0.22, bw + 0.3).translate(0, 0.11, 0), s, 0, by + bh, STONE_D);
+  }
   const mesh = new THREE.Mesh(mergeGeometries(P.map((q) => { q = q.index ? q.toNonIndexed() : q; if (q.attributes.uv) q.deleteAttribute('uv'); return q; })), litMaterial({ vertexColors: true }));
   mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'colonnade';
   const g = new THREE.Group(); g.add(mesh);
@@ -315,20 +321,6 @@ function colonnade(collider) {
   pg.rotateY(rot); pg.translate(A.x + d.x * L / 2, 0.08, A.y + d.y * L / 2);
   const pave = new THREE.Mesh(pg, litMaterial({ map: btex })); pave.receiveShadow = true; pave.renderOrder = -3;
   g.add(pave);
-  // Carved lettering on the outer face of each frieze.
-  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 128; const c = cv.getContext('2d');
-  c.fillStyle = STONE; c.fillRect(0, 0, 2048, 128);
-  c.font = '400 96px "Trajan Pro", "Times New Roman", Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillStyle = '#8f8676'; c.fillText('J O Y N E R    L I B R A R Y', 1024 + 2, 68);
-  c.fillStyle = '#5c5447'; c.fillText('J O Y N E R    L I B R A R Y', 1024, 66);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const lmat = litMaterial({ map: tex });
-  for (const side of [-1, 1]) {
-    const pl = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(L * 0.8, 30), 0.95), lmat);
-    pl.position.set(A.x + d.x * L / 2 + n.x * (side * (half + 0.52)), colH + 1.7, A.y + d.y * L / 2 + n.y * (side * (half + 0.52)));
-    pl.rotation.y = Math.atan2(n.x * side, n.y * side);
-    g.add(pl);
-  }
   return g;
 }
 
