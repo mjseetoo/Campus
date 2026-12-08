@@ -54,6 +54,8 @@
   #buzz { position: fixed; z-index: 5; top: calc(64px + var(--st)); left: calc(14px + var(--sl)); width: 220px; padding: 8px 12px 10px; font-size: 12px; }
   #buzz span { opacity: 0.8; display: flex; justify-content: space-between; }
   #buzz .track { height: 8px; border-radius: 6px; background: rgba(255, 244, 226, 0.15); margin-top: 6px; overflow: hidden; }
+  #speedBoost { position: fixed; z-index: 5; top: calc(64px + var(--st)); right: calc(14px + var(--sr)); display: none; padding: 8px 12px; color: #fff4e2; font-size: 13px; font-weight: 700; }
+  #speedBoost.on { display: block; }
   #buzz i { display: block; height: 100%; background: linear-gradient(90deg, #ffe08a, var(--gold), #ff9a3c); transform-origin: 0 50%; transform: scaleX(0); transition: transform .4s ease; }
   #buzz.hot i { animation: pulse 0.8s ease-in-out infinite alternate; }
   @keyframes pulse { to { filter: brightness(1.35); } }
@@ -87,6 +89,24 @@
   #map.on { display: grid; }
   #map .panel { padding: 14px; text-align: center; }
   #map .hint { font-size: 13px; opacity: 0.7; margin-top: 8px; }
+  #inventory { position: fixed; inset: 0; z-index: 16; display: none; place-items: center; padding: 16px; background: rgba(15, 10, 22, 0.38); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  #inventory.on { display: grid; }
+  #inventory .inventory-window { width: min(680px, 96vw); padding: 20px; color: #f4f2f8; background: rgba(24, 23, 31, 0.86); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); }
+  #inventory header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  #inventory header > div:first-child { flex: 1; }
+  #inventory .eyebrow { margin: 0 0 3px; color: #bbb8c5; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; }
+  #inventory h2 { margin: 0; font-size: 22px; }
+  #inventory .inventory-currency { min-width: 118px; padding: 8px 12px; background: rgba(255, 255, 255, 0.08); border-radius: 5px; }
+  #inventory .inventory-currency span { display: block; color: #bbb8c5; font-size: 11px; }
+  #inventory .inventory-currency strong { color: #85d6a2; font-size: 18px; }
+  #inventory #inventory-close { width: 40px; min-height: 40px; padding: 0; border-color: rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); }
+  #inventory-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  #inventory .inventory-slot { position: relative; display: flex; min-width: 0; aspect-ratio: 1.18; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 8px; overflow: hidden; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 5px; }
+  #inventory .inventory-slot.empty { background: rgba(255, 255, 255, 0.035); border-color: rgba(255, 255, 255, 0.07); }
+  #inventory .inventory-icon { font-size: 28px; line-height: 1; }
+  #inventory .inventory-name { max-width: 100%; overflow: hidden; color: #d3d0db; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  #inventory .inventory-qty { position: absolute; top: 5px; right: 7px; color: #fff; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; }
+  #inventory .inventory-hint { margin: 14px 0 0; color: #aaa7b3; font-size: 12px; text-align: right; }
   #vignette { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(40, 10, 50, calc(0.22 + var(--buzz) * 0.35)) 100%); }
   #skichip { margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--gold); }
   #dialog { position: fixed; z-index: 14; left: 50%; bottom: calc(120px + var(--sb)); transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); padding: 16px 18px; text-align: center; display: none; }
@@ -171,6 +191,7 @@
     <button class="panel" id="menuBtn" title="Settings (Esc)">⚙️</button>
   </div>
   <div id="buzz" class="panel"><span><b>Buzz</b><em style="font-style:normal">hydrate at fountains 💧</em></span><div class="track"><i></i></div><div id="stats">🍺 0 · shotguns 0</div><div id="flagc">🏴‍☠️ 0/25 flags</div><div id="skichip" style="display:none"></div></div>
+  <div id="speedBoost" class="panel" aria-live="polite"></div>
   <div id="banner"></div>
   <div id="toast" class="panel"></div>
   <div id="prompt" class="panel"></div>
@@ -182,13 +203,25 @@
     <div class="tbtns">
       <button data-act="pong" class="needs-pong" title="Beer pong">🏓</button>
       <button data-act="shotgun" class="needs" title="Hold to shotgun">🍺</button>
-      <button data-act="act" class="needs" title="Crack one / hydrate">🥤</button>
+      <button data-act="act" class="needs" title="Crack / hydrate / skateboard">🥤</button>
       <button data-act="jump" title="Jump">⤒</button>
     </div>
   </div>
 </div>
 
 <div id="map"><div class="panel"><canvas></canvas><div class="hint">M or tap to close</div></div></div>
+
+<div id="inventory" aria-hidden="true">
+  <section class="inventory-window" role="dialog" aria-modal="true" aria-labelledby="inventory-title">
+    <header>
+      <div><p class="eyebrow">PERSONAL STORAGE</p><h2 id="inventory-title">Inventory</h2></div>
+      <div class="inventory-currency"><span>Pirate Bucks</span><strong id="inventory-cash" aria-label="100 Pirate Bucks">100 PB</strong></div>
+      <button id="inventory-close" type="button" aria-label="Close inventory">×</button>
+    </header>
+    <div id="inventory-grid" role="list" aria-label="Inventory items"></div>
+    <p class="inventory-hint">Press I or Esc to close</p>
+  </section>
+</div>
 
 <div id="pong"><div class="panel"><canvas width="560" height="420"></canvas><div class="msg"></div><button class="close">Leave the table</button></div></div>
 
@@ -206,7 +239,7 @@
   <div class="row"><span>Time of day</span><input type="range" id="hour" min="0" max="23.9" step="0.1" value="17"></div>
   <div class="row"><span>Clock speed</span><div class="seg" id="tspeed"><button data-v="0">Paused</button><button data-v="1">Chill</button><button data-v="4">Fast</button></div></div>
   <div class="row"><span>Sound</span><div class="seg" id="snd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
-  <div class="row"><span>Controls</span><span style="text-align:right;font-size:13px">WASD move · Shift sprint · Space jump<br>E crack / hydrate / ride · hold Q shotgun<br>F beer pong · G game day · M map · T time</span></div>
+  <div class="row"><span>Controls</span><span style="text-align:right;font-size:13px">WASD move · Shift sprint · Space jump<br>E crack / hydrate / ride · hold Q shotgun<br>Near skateboard: E mount / dismount · Space jump (3×)<br>F beer pong · G game day · I inventory · M map · T time</span></div>
   <button class="close" id="achBtn">🏆 Achievements</button>
   <button class="close" id="title2">Back to title</button>
   <button class="close primary" id="closeSettings">Done</button>
