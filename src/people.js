@@ -49,7 +49,28 @@ export class Character {
     const hand = limb('armR', 0.27, 1.45, 0, 0, this.mats.shirt, this.mats.skin, 0.62, 0.052);
     this.can = M(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 10), this.mats.can, hand);
     this.can.position.set(0, -0.32, 0.04); this.can.visible = false;
+    this.consumeProps = {};
+    const celsius = this.consumeProps.celsius = new THREE.Group();
+    celsius.position.set(0, -0.32, 0.04);
+    celsius.visible = false;
+    M(new THREE.CylinderGeometry(0.034, 0.034, 0.12, 12), litMaterial({ color: '#e8e7df' }), celsius);
+    M(new THREE.CylinderGeometry(0.035, 0.035, 0.038, 12), litMaterial({ color: '#50c7c1' }), celsius).position.y = -0.006;
+    M(new THREE.CylinderGeometry(0.035, 0.035, 0.008, 12), litMaterial({ color: '#b7b9b8' }), celsius).position.y = 0.062;
+    M(new THREE.CylinderGeometry(0.035, 0.035, 0.006, 12), litMaterial({ color: '#b7b9b8' }), celsius).position.y = -0.062;
+    this.consumeProps.zyns = new THREE.Group();
+    this.consumeProps.zyns.position.set(0, -0.32, 0.04);
+    this.consumeProps.zyns.visible = false;
+    M(new THREE.BoxGeometry(0.075, 0.018, 0.052), litMaterial({ color: '#f5f4ed' }), this.consumeProps.zyns);
+    M(new THREE.BoxGeometry(0.045, 0.003, 0.006), litMaterial({ color: '#bcbfc2' }), this.consumeProps.zyns).position.set(0, 0.0105, 0);
+    hand.add(celsius, this.consumeProps.zyns);
     this.phase = 0; this.drink = 0; this.sit = false; this.highFive = 0;
+    this.consumeTimer = 0; this.consumeDuration = 0.85;
+  }
+  consume(item) {
+    if (!this.consumeProps[item]) return false;
+    this.consumeTimer = this.consumeDuration;
+    for (const [key, prop] of Object.entries(this.consumeProps)) prop.visible = key === item;
+    return true;
   }
   setLook(look) {
     Object.assign(this.look, look);
@@ -66,16 +87,22 @@ export class Character {
     L.legL.piv.rotation.x = s * sw; L.legR.piv.rotation.x = -s * sw;
     L.legL.knee.rotation.x = Math.max(0, -c) * 0.9 * amt + (airborne ? 0.6 : 0);
     L.legR.knee.rotation.x = Math.max(0, c) * 0.9 * amt + (airborne ? 0.6 : 0);
+    L.legL.piv.rotation.z = L.legR.piv.rotation.z = 0;
     L.armL.piv.rotation.x = -s * 0.5 * amt; L.armL.knee.rotation.x = -0.25 - 0.3 * amt;
     L.armL.piv.rotation.z = -0.08;
     // Right arm: swings, or raises a can while drinking.
     this.drink = Math.max(0, this.drink - dt);
-    const d = this.drink > 0 ? Math.max(0, Math.min(1, (1.6 - this.drink) / 0.3, this.drink / 0.3)) : 0;
+    this.consumeTimer = Math.max(0, this.consumeTimer - dt);
+    for (const prop of Object.values(this.consumeProps)) prop.visible = this.consumeTimer > 0 && prop.visible;
+    const drinkPose = this.drink > 0 ? Math.max(0, Math.min(1, (1.6 - this.drink) / 0.3, this.drink / 0.3)) : 0;
+    const consumePose = this.consumeTimer > 0 ? Math.max(0, Math.min(1, (this.consumeDuration - this.consumeTimer) / 0.12, this.consumeTimer / 0.12)) : 0;
+    const d = Math.max(drinkPose, consumePose);
     this.can.visible = this.drink > 0;
     L.armR.piv.rotation.x = s * 0.5 * amt * (1 - d) - 2.4 * d;
     L.armR.knee.rotation.x = -0.25 - 0.3 * amt * (1 - d) - 1.3 * d;
     L.armR.piv.rotation.z = 0.08 + 0.25 * d;
     this.head.rotation.x = -0.45 * d;
+    if (this.consumeTimer <= 0) for (const prop of Object.values(this.consumeProps)) prop.visible = false;
     this.body.position.y = Math.abs(c) * 0.045 * amt + (speed < 0.1 ? Math.sin(t * 2) * 0.006 : 0);
     // High five: right arm straight up.
     this.highFive = Math.max(0, this.highFive - dt);

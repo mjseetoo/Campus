@@ -8,7 +8,7 @@ export class Input {
     this.touchHeld = new Set(); this.zoom = 0; this.enabled = false;
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.sens = 1; this.invertY = false;
-    const map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyE: 'act', KeyQ: 'shotgun', KeyF: 'pong', KeyG: 'gameday', KeyM: 'map', KeyT: 'time', Escape: 'menu', KeyC: 'cam' };
+    const map = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyE: 'act', KeyQ: 'shotgun', KeyF: 'pong', KeyG: 'gameday', KeyI: 'inventory', KeyM: 'map', KeyT: 'time', Escape: 'menu', KeyC: 'cam' };
     addEventListener('keydown', (e) => {
       const a = map[e.code]; if (!a) return;
       if (!this.keys.has(a)) this.edges.add(a);
@@ -78,6 +78,9 @@ export class Player {
     this.pos = new THREE.Vector3(); this.vy = 0; this.onGround = true;
     this.face = 0; this.camYaw = 0; this.camPitch = 0.22; this.dist = 4.6; this.speed = 0; this.t = 0;
     this.camPos = new THREE.Vector3(); this.wobble = 0; this.forceRun = 0;
+    this.pirateBucks = 100;
+    this.consumables = { zyns: 10, celsius: 3 };
+    this.speedBoostRemaining = 0;
   }
   // Teleports always land somewhere open, never inside a building, porch or prop.
   place(x, z, face = 0) { const [fx, fz] = this.col.freeSpot(x, z); this.pos.set(fx, H(fx, fz), fz); this.face = face; this.camYaw = face; this.vy = 0; }
@@ -87,8 +90,10 @@ export class Player {
     this.dist = THREE.MathUtils.clamp(this.dist + input.zoom, 2.2, 14);
     const ax = input.axis();
     this.forceRun = Math.max(0, this.forceRun - dt);
+    this.speedBoostRemaining = Math.max(0, this.speedBoostRemaining - dt);
     const sprint = input.held('sprint') || ax.mag > 1.05 || this.forceRun > 0;
-    const target = ax.mag > 0.05 ? (sprint ? 6.4 : 2.6 * Math.min(1, ax.mag * 1.2)) : 0;
+    const boost = this.speedBoostRemaining > 0 ? 1.5 : 1;
+    const target = (ax.mag > 0.05 ? (sprint ? 6.4 : 2.6 * Math.min(1, ax.mag * 1.2)) : 0) * boost;
     this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 6 : 9));
     const b = buzz / 100;
     const x0 = this.pos.x, z0 = this.pos.z;

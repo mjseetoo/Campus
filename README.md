@@ -10,7 +10,7 @@ Built with the `campus-simulator` skill (`.claude/skills/campus-simulator`). Des
 
 - **Desktop:** WASD or arrows to move · mouse to look (click to lock) · Shift sprint · Space jump · scroll to zoom ·
   **E** crack a cold one / hydrate / rent or leave a golf cart / high-five · **hold Q** to shotgun (release in the
-  gold) · **F** beer pong at a porch · **G** game day · M map · T skip an hour · Esc settings.
+  gold) · **F** beer pong at a porch · **G** game day · **I** inventory · M map · T skip an hour · Esc settings.
 - **Phone:** drag on the left to walk (push past the rim to sprint), drag on the right to look, buttons for jump,
   🥤 (crack / hydrate / ride), 🍺 (hold to shotgun), 🏓 (beer pong) and 🏈 (game day).
 

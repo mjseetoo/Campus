@@ -7,7 +7,7 @@ import { buildCupola, buildWright, buildStadium, stadiumSkipIds } from './landma
 import { Character, Crowd, LOOKS } from './people.js';
 import { buildProps, Tailgate, safeGet, safeSet } from './tailgate.js';
 import { Input, Player } from './player.js';
-import { UI, MiniMap, placeLabels } from './ui.js';
+import { UI, MiniMap, InventoryPanel, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
 import { setTerrain, setMeshGrid, cutUnder, H } from './terrain.js';
 import { Walkers, Chatter } from './walkers.js';
@@ -168,6 +168,14 @@ async function main() {
   input.sens = settings.sens; input.invertY = !!settings.invert;
   const ui = new UI(input.touch);
   const player = new Player(character, collider, world.bounds);
+  const inventory = new InventoryPanel(player, (item) => {
+    if (!character.consume(item)) return false;
+    player.speedBoostRemaining = 30;
+    inventory.setOpen(false);
+    const name = item === 'celsius' ? 'Celsius' : 'Zyn';
+    ui.toast(`${name} used · 1.5× speed for 30 seconds`, true);
+    return true;
+  });
   const mall = world.lm.mall ? ringCentroid(world.lm.mall) : [0, 0];
   const spawn = () => {
     // On the Mall between the Cupola and Wright, facing the fountain.
@@ -259,7 +267,11 @@ async function main() {
 
   // ---------------------------------------------------------------- menus
   const sheets = { settings: $('#settings'), custom: $('#custom') };
-  const openSheet = (k, on = true) => { sheets[k].classList.toggle('on', on); if (on && document.pointerLockElement) document.exitPointerLock(); };
+  const openSheet = (k, on = true) => {
+    sheets[k].classList.toggle('on', on);
+    if (on) inventory.setOpen(false);
+    if (on && document.pointerLockElement) document.exitPointerLock();
+  };
   const segSel = (id, v) => { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('sel', b.dataset.v === String(v)); };
   segSel('#q', settings.quality); segSel('#inv', settings.invert); segSel('#tspeed', settings.tspeed);
   $('#sens').value = settings.sens;
@@ -284,7 +296,14 @@ async function main() {
     });
   }
   const mapEl = $('#map');
-  const toggleMap = (on = !mapEl.classList.contains('on')) => { mapEl.classList.toggle('on', on); if (on) { minimap.drawFull(player.pos.x, player.pos.z, player.face); if (document.pointerLockElement) document.exitPointerLock(); } };
+  const toggleMap = (on = !mapEl.classList.contains('on')) => {
+    mapEl.classList.toggle('on', on);
+    if (on) {
+      inventory.setOpen(false);
+      minimap.drawFull(player.pos.x, player.pos.z, player.face);
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+  };
   mapEl.onclick = () => toggleMap(false);
   $('#mapBtn').onclick = () => toggleMap();
   $('#timeBtn').onclick = () => advance(1);
@@ -301,7 +320,7 @@ async function main() {
     ui.banner('The Mall', 'East Carolina University');
     lastPlace = 'The Mall';
   };
-  const toTitle = () => { mode = 'title'; ui.show(false); input.enabled = false; $('#title').classList.add('on'); if (document.pointerLockElement) document.exitPointerLock(); };
+  const toTitle = () => { mode = 'title'; inventory.setOpen(false); ui.show(false); input.enabled = false; $('#title').classList.add('on'); if (document.pointerLockElement) document.exitPointerLock(); };
   $('#play').onclick = play;
 
   // Pass out: your friends walk you home to a porch in The Grid.
@@ -356,16 +375,22 @@ async function main() {
   let lastPlace = null, placeT = 0, fpsAcc = 0, fpsN = 0, frameNo = 0;
   const step = (dt) => {
     U.uTime.value += dt;
-    if (mode === 'play' && !sheets.settings.classList.contains('on')) advance(dt * settings.tspeed / 90);
+    if (mode === 'play' && !sheets.settings.classList.contains('on') && !inventory.isOpen()) advance(dt * settings.tspeed / 90);
     updateWorldState(dt);
     applyTimeOfDay(hour);
     if (mode === 'play') {
-      if (input.consume('menu')) openSheet('settings', !sheets.settings.classList.contains('on'));
+      if (input.consume('menu')) {
+        if (inventory.isOpen()) inventory.setOpen(false);
+        else openSheet('settings', !sheets.settings.classList.contains('on'));
+      }
+      if (input.consume('inventory') && !sheets.settings.classList.contains('on') && !sheets.ach.classList.contains('on')) {
+        if (inventory.toggle()) toggleMap(false);
+      }
       if (input.consume('map')) toggleMap();
       if (input.consume('time')) advance(1);
       if (input.consume('gameday')) $('#gameBtn').onclick();
       const talking = franlitty.update(dt, U.uTime.value, player);
-      const paused = sheets.settings.classList.contains('on') || sheets.ach.classList.contains('on') || mapEl.classList.contains('on') || pong.active || talking;
+      const paused = sheets.settings.classList.contains('on') || sheets.ach.classList.contains('on') || mapEl.classList.contains('on') || inventory.isOpen() || pong.active || talking;
       pong.update(dt);
       if (!paused) {
         if (carts.riding) carts.drive(dt, input, player, camera, tailgate.buzz);
@@ -376,6 +401,7 @@ async function main() {
         }
         if (carts.riding) gameDay.update(dt, U.uTime.value, player, { consume: () => false });
         tailgate.buzz = Math.max(0, tailgate.buzz - dt * 0.04);
+        ui.speedBoost(player.speedBoostRemaining);
       }
       flags.update(dt, U.uTime.value, player.pos.x, player.pos.z);
       sunFollow(player.pos.x, player.pos.z);
