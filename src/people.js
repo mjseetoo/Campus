@@ -79,15 +79,21 @@ export class Character {
   // speed in m/s; dist travelled this frame; t time.
   animate(dt, speed, dist, t, airborne) {
     const stride = speed > 4.5 ? 1.5 : 1.05;
-    this.phase += dist / stride * Math.PI;
+    if (!this.skateboarding) this.phase += dist / stride * Math.PI;
     const amt = Math.min(1, speed / 3) * (speed > 4.5 ? 1.25 : 1);
     const s = Math.sin(this.phase), c = Math.cos(this.phase);
     const L = this.limbs;
-    const sw = airborne ? 0.25 : 0.55 * amt;
-    L.legL.piv.rotation.x = s * sw; L.legR.piv.rotation.x = -s * sw;
-    L.legL.knee.rotation.x = Math.max(0, -c) * 0.9 * amt + (airborne ? 0.6 : 0);
-    L.legR.knee.rotation.x = Math.max(0, c) * 0.9 * amt + (airborne ? 0.6 : 0);
-    L.legL.piv.rotation.z = L.legR.piv.rotation.z = 0;
+    if (this.skateboarding) {
+      L.legL.piv.rotation.x = L.legR.piv.rotation.x = 0;
+      L.legL.knee.rotation.x = L.legR.knee.rotation.x = 0;
+      L.legL.piv.rotation.z = -0.08; L.legR.piv.rotation.z = 0.08;
+    } else {
+      const sw = airborne ? 0.25 : 0.55 * amt;
+      L.legL.piv.rotation.x = s * sw; L.legR.piv.rotation.x = -s * sw;
+      L.legL.knee.rotation.x = Math.max(0, -c) * 0.9 * amt + (airborne ? 0.6 : 0);
+      L.legR.knee.rotation.x = Math.max(0, c) * 0.9 * amt + (airborne ? 0.6 : 0);
+      L.legL.piv.rotation.z = L.legR.piv.rotation.z = 0;
+    }
     L.armL.piv.rotation.x = -s * 0.5 * amt; L.armL.knee.rotation.x = -0.25 - 0.3 * amt;
     L.armL.piv.rotation.z = -0.08;
     // Right arm: swings, or raises a can while drinking.
@@ -103,7 +109,7 @@ export class Character {
     L.armR.piv.rotation.z = 0.08 + 0.25 * d;
     this.head.rotation.x = -0.45 * d;
     if (this.consumeTimer <= 0) for (const prop of Object.values(this.consumeProps)) prop.visible = false;
-    this.body.position.y = Math.abs(c) * 0.045 * amt + (speed < 0.1 ? Math.sin(t * 2) * 0.006 : 0);
+    this.body.position.y = this.skateboarding ? 0 : Math.abs(c) * 0.045 * amt + (speed < 0.1 ? Math.sin(t * 2) * 0.006 : 0);
     // High five: right arm straight up.
     this.highFive = Math.max(0, this.highFive - dt);
     if (this.highFive > 0) { L.armR.piv.rotation.x = -3.0; L.armR.knee.rotation.x = -0.1; L.armR.piv.rotation.z = 0.15; }

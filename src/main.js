@@ -7,6 +7,7 @@ import { buildCupola, buildWright, buildStadium, stadiumSkipIds } from './landma
 import { Character, Crowd, LOOKS } from './people.js';
 import { buildProps, Tailgate, safeGet, safeSet } from './tailgate.js';
 import { Input, Player } from './player.js';
+import { Skateboard } from './skateboard.js';
 import { UI, MiniMap, InventoryPanel, placeLabels } from './ui.js';
 import { Audio } from './audio.js';
 import { setTerrain, setMeshGrid, cutUnder, H } from './terrain.js';
@@ -184,6 +185,12 @@ async function main() {
     player.place(x, z, Math.atan2(-(f[0] - x), -(f[1] - z)));
   };
   spawn();
+  const skateboard = new Skateboard(
+    player.pos.x + Math.cos(player.face) * 1.8,
+    player.pos.z - Math.sin(player.face) * 1.8,
+    ui,
+  );
+  scene.add(skateboard.group);
   const tailgate = new Tailgate(props.spots, ui);
   ui.stats(tailgate);
   const audio = new Audio();
@@ -320,7 +327,7 @@ async function main() {
     ui.banner('The Mall', 'East Carolina University');
     lastPlace = 'The Mall';
   };
-  const toTitle = () => { mode = 'title'; inventory.setOpen(false); ui.show(false); input.enabled = false; $('#title').classList.add('on'); if (document.pointerLockElement) document.exitPointerLock(); };
+  const toTitle = () => { mode = 'title'; inventory.setOpen(false); if (skateboard.riding) skateboard.dismount(player); ui.show(false); input.enabled = false; $('#title').classList.add('on'); if (document.pointerLockElement) document.exitPointerLock(); };
   $('#play').onclick = play;
 
   // Pass out: your friends walk you home to a porch in The Grid.
@@ -394,9 +401,13 @@ async function main() {
       pong.update(dt);
       if (!paused) {
         if (carts.riding) carts.drive(dt, input, player, camera, tailgate.buzz);
+        else if (skateboard.riding) {
+          skateboard.update(dt, input, player, camera, tailgate.buzz);
+          gameDay.update(dt, U.uTime.value, player, { consume: () => false });
+        }
         else {
           player.update(dt, input, camera, tailgate.buzz);
-          const busy = carts.interact(player.pos.x, player.pos.z, input, player) || gameDay.update(dt, U.uTime.value, player, input);
+          const busy = carts.interact(player.pos.x, player.pos.z, input, player) || skateboard.interact(player.pos.x, player.pos.z, input, player) || gameDay.update(dt, U.uTime.value, player, input);
           if (!busy) tailgate.update(dt, player.pos.x, player.pos.z, input, character);
         }
         if (carts.riding) gameDay.update(dt, U.uTime.value, player, { consume: () => false });
@@ -459,7 +470,7 @@ async function main() {
 
   // ---------------------------------------------------------------- debug handles (console)
   window.ecu = {
-    THREE, scene, camera, renderer, world, player, tailgate, collider, places,
+    THREE, scene, camera, renderer, world, player, tailgate, collider, places, skateboard,
     tp(x, z, face = player.face) { player.place(x, z, face); },
     free(px, py, pz, tx, ty, tz) { freeCam = [[px, py, pz], [tx, ty, tz]]; mode = 'free'; },
     unfree() { mode = 'play'; },

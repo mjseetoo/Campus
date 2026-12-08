@@ -18,6 +18,7 @@ What's in town:
 - **Tailgates and the Buzz meter:** coolers at the stadium lots, on the Mall and on Grid porches. The Wright Fountain
   and the water coolers bring Buzz down; max it out and your friends walk you home.
 - **Golf carts:** rent one at the kiosk outside the Student Center (W/S drive, A/D steer, hold Shift to boost, Space horn, E hop out; about 38 mph, 54 boosted).
+- **Skateboard:** one waits near the Mall spawn. Press E (or tap 🥤) nearby to mount/dismount; WASD to ride and Space to jump. Riding gives 5× movement speed and a 3× jump impulse.
 - **Game day:** Saturdays from 9 AM on the in-game clock (or the 🏈 button). The stands fill, tailgates and flags go
   up around Dowdy-Ficklen, a marching band plays, the crowd roars when you walk onto the field, and Pee Dee the
   Pirate (an original cartoon pirate) wanders outside the stands for high-fives.
