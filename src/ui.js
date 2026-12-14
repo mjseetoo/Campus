@@ -11,6 +11,7 @@ export class UI {
       hud: $('#hud'), banner: $('#banner'), toast: $('#toast'), prompt: $('#prompt'), buzz: $('#buzz i'), buzzWrap: $('#buzz'),
       stats: $('#stats'), sg: $('#shotgun'), sgNeedle: $('#shotgun .needle'), sgZone: $('#shotgun .zone'), clock: $('#clock'),
       mini: $('#minimap'), map: $('#map'), mapCanvas: $('#map canvas'), flags: $('#flagc'),
+      speedBoost: $('#speedBoost'),
     };
     this.toastT = 0; this.bannerT = 0; this.lastPlace = null;
   }
@@ -48,6 +49,11 @@ export class UI {
     this.el.sgNeedle.style.left = `${needle * 100}%`;
   }
   flags(n, total) { if (this.el.flags) this.el.flags.textContent = `🏴‍☠️ ${n}/${total} flags`; }
+  speedBoost(seconds) {
+    const active = seconds > 0;
+    this.el.speedBoost.classList.toggle('on', active);
+    this.el.speedBoost.textContent = active ? `⚡ Speed boost · ${Math.ceil(seconds)}s` : '';
+  }
   clock(hour, day = '', gameDay = false) {
     const h = Math.floor(hour) % 24, m = Math.floor((hour % 1) * 60);
     const txt = `${gameDay ? '🏈 ' : ''}${day} ${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
@@ -159,4 +165,104 @@ export class MiniMap {
 
 export function placeLabels(world) {
   return world.places.filter((p) => p.imp <= 1 && !/ECU|East Carolina|Run|Branch|Creek|Greenway/.test(p.name)).map((p) => { const [x, z] = ringCentroid(p.ring); return { name: p.name, x, z, hood: /^(The Grid|College Hill|West End)$/.test(p.name) }; });
+}
+
+export class InventoryPanel {
+  constructor(player, onConsume) {
+    this.player = player;
+    this.onConsume = onConsume;
+    this.el = $('#inventory');
+    this.cash = $('#inventory-cash');
+    this.grid = $('#inventory-grid');
+    this.el.classList.remove('on');
+    this.el.setAttribute('aria-hidden', 'true');
+    $('#inventory-close').addEventListener('click', () => this.setOpen(false));
+    this.el.addEventListener('click', (event) => {
+      if (event.target === this.el) this.setOpen(false);
+    });
+    this.grid.addEventListener('click', (event) => {
+      const slot = event.target.closest('[data-item]');
+      if (slot) this.consume(slot.dataset.item);
+    });
+    this.grid.addEventListener('keydown', (event) => {
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-item]')) {
+        event.preventDefault();
+        this.consume(event.target.dataset.item);
+      }
+    });
+  }
+
+  isOpen() {
+    return this.el.classList.contains('on');
+  }
+
+  toggle() {
+    this.setOpen(!this.isOpen());
+    return this.isOpen();
+  }
+
+  setOpen(on) {
+    this.el.classList.toggle('on', on);
+    this.el.setAttribute('aria-hidden', String(!on));
+    if (on) {
+      this.draw();
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+  }
+
+  draw() {
+    const bucks = Number(this.player.pirateBucks) || 0;
+    this.cash.textContent = `${new Intl.NumberFormat().format(bucks)} PB`;
+    this.cash.setAttribute('aria-label', `${new Intl.NumberFormat().format(bucks)} Pirate Bucks`);
+
+    const itemNames = {
+      zyns: { name: 'Zyns', icon: '🟦' },
+      celsius: { name: 'Celsius', icon: '⚡' },
+    };
+    const items = Object.entries(this.player.consumables || {});
+    this.grid.replaceChildren();
+
+    for (let i = 0; i < 20; i++) {
+      const item = items[i];
+      const slot = document.createElement('div');
+      slot.className = `inventory-slot${item ? '' : ' empty'}`;
+      slot.setAttribute('role', 'listitem');
+      slot.setAttribute('aria-label', item ? `${itemNames[item[0]]?.name || item[0]}: ${item[1]}` : 'Empty slot');
+
+      if (item) {
+        const [key, quantity] = item;
+        const info = itemNames[key] || { name: key, icon: '📦' };
+        const available = Number.isFinite(Number(quantity)) && Number(quantity) > 0;
+        if (available) {
+          slot.dataset.item = key;
+          slot.tabIndex = 0;
+          slot.setAttribute('role', 'button');
+          slot.setAttribute('aria-label', `Use ${info.name}, ${quantity} remaining`);
+          slot.title = `Use ${info.name}`;
+        } else {
+          slot.setAttribute('aria-disabled', 'true');
+        }
+        const icon = document.createElement('span');
+        icon.className = 'inventory-icon';
+        icon.textContent = info.icon;
+        const name = document.createElement('span');
+        name.className = 'inventory-name';
+        name.textContent = info.name;
+        const count = document.createElement('span');
+        count.className = 'inventory-qty';
+        count.textContent = `×${quantity}`;
+        slot.append(icon, name, count);
+      }
+
+      this.grid.append(slot);
+    }
+  }
+
+  consume(item) {
+    const quantity = Number(this.player.consumables?.[item]);
+    if (!Number.isFinite(quantity) || quantity <= 0 || !this.onConsume(item)) return false;
+    this.player.consumables[item] = quantity - 1;
+    this.draw();
+    return true;
+  }
 }
